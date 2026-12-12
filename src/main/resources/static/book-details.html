@@ -80,7 +80,7 @@
           : `<span class="badge badge-success" style="font-size:13px;padding:8px 14px">${book.availableCopies} of ${book.totalCopies} copies available on shelf</span>`;
 
         document.getElementById('bookDetailCard').innerHTML = `
-          <div class="card-body" style="display:grid;grid-template-columns:240px 1fr;gap:28px;align-items:start">
+          <div class="card-body book-detail-layout">
             <div class="book-cover-box" style="height:320px;border-radius:14px">
               ${UI.coverHtml(book)}
             </div>

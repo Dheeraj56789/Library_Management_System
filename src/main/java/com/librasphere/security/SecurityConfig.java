@@ -93,6 +93,7 @@ public class SecurityConfig {
                 .requestMatchers("/admin/reports.html").hasAnyRole("ADMIN", "LIBRARIAN")
                 .requestMatchers("/admin/members.html", "/admin/member-profile.html", "/admin/inventory.html", "/admin/add-book.html", "/admin/edit-book.html").hasAnyRole("ADMIN", "LIBRARIAN")
                 .requestMatchers("/admin/**").hasRole("ADMIN")
+                .requestMatchers("/librarian/loans.html", "/librarian/reservations.html", "/librarian/fines.html").hasAnyRole("ADMIN", "LIBRARIAN", "MEMBER")
                 .requestMatchers("/librarian/**").hasAnyRole("ADMIN", "LIBRARIAN")
                 .requestMatchers("/member/**").hasAnyRole("ADMIN", "LIBRARIAN", "MEMBER")
                 .requestMatchers("/notifications.html", "/profile.html").authenticated()

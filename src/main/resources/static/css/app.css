@@ -1004,6 +1004,13 @@ tbody tr:last-child td {
   margin-right: 6px;
 }
 
+.book-detail-layout {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: 28px;
+  align-items: start;
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1024px) {
   .grid-sidebar, .grid-2, .grid-3 {
@@ -1035,6 +1042,9 @@ tbody tr:last-child td {
   }
   .content-container {
     padding: 18px;
+  }
+  .book-detail-layout {
+    grid-template-columns: 1fr;
   }
 }
 

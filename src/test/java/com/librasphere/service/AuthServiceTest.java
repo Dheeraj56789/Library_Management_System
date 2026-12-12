@@ -73,7 +73,8 @@ class AuthServiceTest {
             Member m = inv.getArgument(1);
             return new AuthDtos.AuthUserResponse(u.getId(), u.getUsername(), u.getEmail(), u.getFullName(),
                     u.getPhone(), null, java.util.Set.of("ROLE_MEMBER"), m.getId(), m.getMemberCode(),
-                    m.getMembershipStatus().name(), m.getMembershipExpiryDate(), m.getMaxBorrowLimit(), null);
+                    m.getMembershipStatus().name(), m.getMembershipExpiryDate(), m.getMaxBorrowLimit(),
+                    m.getAddress(), m.getDateOfBirth(), null);
         });
 
         var req = new AuthDtos.RegisterRequest("alice", "Alice@Example.com", "Alice Wonderland",

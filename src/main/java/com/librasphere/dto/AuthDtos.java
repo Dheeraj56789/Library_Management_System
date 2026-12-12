@@ -74,6 +74,8 @@ public final class AuthDtos {
             String membershipStatus,
             LocalDate membershipExpiryDate,
             Integer maxBorrowLimit,
+            String address,
+            LocalDate dateOfBirth,
             LocalDateTime lastLoginAt
     ) {}
 

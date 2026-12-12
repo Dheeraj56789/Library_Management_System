@@ -147,10 +147,8 @@
       document.getElementById('reportType').addEventListener('change', runReport);
       document.getElementById('exportCsvBtn').addEventListener('click', () => {
         const type = document.getElementById('reportType').value;
-        const csvMap = { 'most-borrowed': 'circulation', categories: 'circulation' };
-        const exportType = csvMap[type] || type;
         const qs = getDateParams();
-        qs.set('type', exportType);
+        qs.set('type', type);
         const s = document.getElementById('repSearch').value.trim();
         if (s) qs.set('search', s);
         window.location.href = '/api/v1/reports/export?' + qs.toString();

@@ -246,6 +246,24 @@ public class ReportService {
                             .append(m.loanCount()).append('\n');
                 }
             }
+            case "most-borrowed" -> {
+                csv.append("Book ID,Title,ISBN,Category,Total Borrows\n");
+                for (var b : getMostBorrowedBooks(fromDate, toDate, 100)) {
+                    csv.append(b.bookId()).append(',')
+                            .append(esc(b.title())).append(',')
+                            .append(esc(b.isbn())).append(',')
+                            .append(esc(b.categoryName())).append(',')
+                            .append(b.borrowCount()).append('\n');
+                }
+            }
+            case "categories" -> {
+                csv.append("Category ID,Category Name,Total Borrows\n");
+                for (var c : getPopularCategories(fromDate, toDate)) {
+                    csv.append(c.categoryId()).append(',')
+                            .append(esc(c.name())).append(',')
+                            .append(c.borrowCount()).append('\n');
+                }
+            }
             default -> {
                 csv.append("Month,Issued Count,Returned Count\n");
                 for (var m : getMonthlyCirculationReport(fromDate, toDate)) {

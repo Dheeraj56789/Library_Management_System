@@ -106,4 +106,19 @@ class SecurityAccessTest {
                         .content("{}"))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    void memberAllowedOnSharedPagesButForbiddenFromStaffPages() throws Exception {
+        var member = SecurityMockMvcRequestPostProcessors.user(buildPrincipal(RoleName.ROLE_MEMBER));
+        mockMvc.perform(get("/librarian/loans.html").with(member))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/librarian/reservations.html").with(member))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/librarian/fines.html").with(member))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/librarian/issue-book.html").with(member).accept("application/json"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/admin/settings.html").with(member).accept("application/json"))
+                .andExpect(status().isForbidden());
+    }
 }

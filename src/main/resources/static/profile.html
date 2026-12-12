@@ -39,6 +39,10 @@
                 <label for="profAddress">Address</label>
                 <input type="text" id="profAddress">
               </div>
+              <div class="form-group" id="memberDobGroup" style="display:none">
+                <label for="profDob">Date of Birth</label>
+                <input type="date" id="profDob">
+              </div>
               <button type="submit" class="btn btn-primary">Save Profile</button>
             </form>
           </div>
@@ -86,6 +90,9 @@
       document.getElementById('profPhone').value = user.phone || '';
       if (user.memberId) {
         document.getElementById('memberAddressGroup').style.display = 'flex';
+        document.getElementById('memberDobGroup').style.display = 'flex';
+        document.getElementById('profAddress').value = user.address || '';
+        document.getElementById('profDob').value = user.dateOfBirth || '';
       }
 
       document.getElementById('profileForm').addEventListener('submit', async (e) => {
@@ -95,7 +102,8 @@
             fullName: document.getElementById('profFullName').value.trim(),
             email: document.getElementById('profEmail').value.trim(),
             phone: document.getElementById('profPhone').value.trim() || null,
-            address: document.getElementById('profAddress').value.trim() || null
+            address: document.getElementById('profAddress').value.trim() || null,
+            dateOfBirth: document.getElementById('profDob').value || null
           });
           UI.toast('Profile Saved', 'Your profile details were updated.', 'success');
         } catch (err) {

@@ -56,6 +56,8 @@ public class EntityMapper {
                 member != null ? member.getMembershipStatus().name() : null,
                 member != null ? member.getMembershipExpiryDate() : null,
                 member != null ? member.getMaxBorrowLimit() : null,
+                member != null ? member.getAddress() : null,
+                member != null ? member.getDateOfBirth() : null,
                 user.getLastLoginAt()
         );
     }

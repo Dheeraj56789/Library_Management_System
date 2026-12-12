@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Profile Management — LibraSphere</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <main class="content-container">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Personal Profile</h2>
+              <p class="card-subtitle">Update your contact information and display name</p>
+            </div>
+          </div>
+          <div class="card-body">
+            <form id="profileForm">
+              <div class="form-group">
+                <label for="profUsername">Username</label>
+                <input type="text" id="profUsername" disabled>
+              </div>
+              <div class="form-group">
+                <label for="profFullName">Full Name *</label>
+                <input type="text" id="profFullName" required>
+              </div>
+              <div class="form-group">
+                <label for="profEmail">Email Address *</label>
+                <input type="email" id="profEmail" required>
+              </div>
+              <div class="form-group">
+                <label for="profPhone">Phone Number</label>
+                <input type="text" id="profPhone">
+              </div>
+              <div class="form-group" id="memberAddressGroup" style="display:none">
+                <label for="profAddress">Address</label>
+                <input type="text" id="profAddress">
+              </div>
+              <button type="submit" class="btn btn-primary">Save Profile</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Security &amp; Password</h2>
+              <p class="card-subtitle">Change your account password (BCrypt encrypted)</p>
+            </div>
+          </div>
+          <div class="card-body">
+            <form id="passwordForm">
+              <div class="form-group">
+                <label for="currentPassword">Current Password *</label>
+                <input type="password" id="currentPassword" required>
+              </div>
+              <div class="form-group">
+                <label for="newPassword">New Password (min 8 chars) *</label>
+                <input type="password" id="newPassword" required minlength="8">
+              </div>
+              <div class="form-group">
+                <label for="confirmPassword">Confirm New Password *</label>
+                <input type="password" id="confirmPassword" required minlength="8">
+              </div>
+              <button type="submit" class="btn btn-primary">Update Password</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <script>
+    (async () => {
+      const user = await UI.initAppShell({ pageTitle: 'Profile Management' });
+      if (!user) return;
+
+      document.getElementById('profUsername').value = user.username;
+      document.getElementById('profFullName').value = user.fullName || '';
+      document.getElementById('profEmail').value = user.email || '';
+      document.getElementById('profPhone').value = user.phone || '';
+      if (user.memberId) {
+        document.getElementById('memberAddressGroup').style.display = 'flex';
+      }
+
+      document.getElementById('profileForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await Api.put('/api/v1/auth/profile', {
+            fullName: document.getElementById('profFullName').value.trim(),
+            email: document.getElementById('profEmail').value.trim(),
+            phone: document.getElementById('profPhone').value.trim() || null,
+            address: document.getElementById('profAddress').value.trim() || null
+          });
+          UI.toast('Profile Saved', 'Your profile details were updated.', 'success');
+        } catch (err) {
+          UI.toast('Update Failed', err.message, 'error');
+        }
+      });
+
+      document.getElementById('passwordForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const cur = document.getElementById('currentPassword').value;
+        const np = document.getElementById('newPassword').value;
+        const cp = document.getElementById('confirmPassword').value;
+        if (np !== cp) {
+          UI.toast('Validation Error', 'New password and confirmation do not match.', 'error');
+          return;
+        }
+        try {
+          await Api.post('/api/v1/auth/change-password', { currentPassword: cur, newPassword: np });
+          UI.toast('Password Updated', 'Your password has been changed.', 'success');
+          e.target.reset();
+        } catch (err) {
+          UI.toast('Change Failed', err.message, 'error');
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

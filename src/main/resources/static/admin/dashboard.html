@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Dashboard — LibraSphere</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <main class="content-container">
+      <div class="toolbar">
+        <div class="toolbar-filters">
+          <button type="button" class="btn btn-sm btn-secondary preset-btn" data-range="today">Today</button>
+          <button type="button" class="btn btn-sm btn-secondary preset-btn" data-range="7d">Last 7 Days</button>
+          <button type="button" class="btn btn-sm btn-primary preset-btn" data-range="30d">Last 30 Days</button>
+          <input type="date" id="fromDate" style="width:155px">
+          <input type="date" id="toDate" style="width:155px">
+          <button type="button" class="btn btn-sm btn-secondary" id="applyCustomRange">Apply Range</button>
+        </div>
+        <div style="display:flex;gap:8px">
+          <a href="/admin/add-book.html" class="btn btn-sm btn-primary">+ Add Book</a>
+          <a href="/admin/reports.html" class="btn btn-sm btn-secondary">Full Reports</a>
+        </div>
+      </div>
+
+      <section class="kpi-grid" id="kpiGrid">
+        <div class="kpi-card"><div class="skeleton" style="height:82px"></div></div>
+        <div class="kpi-card"><div class="skeleton" style="height:82px"></div></div>
+        <div class="kpi-card"><div class="skeleton" style="height:82px"></div></div>
+        <div class="kpi-card"><div class="skeleton" style="height:82px"></div></div>
+      </section>
+
+      <section class="grid-sidebar" style="margin-bottom:24px">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Monthly Circulation (Issued vs Returned)</h2>
+              <p class="card-subtitle">6-month rolling circulation trend from MySQL records</p>
+            </div>
+          </div>
+          <div class="card-body">
+            <div id="circulationChart" class="chart-container"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Popular Categories</h2>
+              <p class="card-subtitle">Loan distribution in selected range</p>
+            </div>
+          </div>
+          <div class="card-body" id="categoryChart"></div>
+        </div>
+      </section>
+
+      <section class="grid-2" style="margin-bottom:24px">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Most Borrowed Books</h2>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Title</th><th>Category</th><th>Borrows</th></tr></thead>
+              <tbody id="topBooksBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Recent System Activities</h2>
+            <a href="/admin/settings.html" class="btn btn-sm btn-secondary">Audit Log</a>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Actor</th><th>Action</th><th>Details</th></tr></thead>
+              <tbody id="recentActivitiesBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">Recent Circulation Transactions</h2>
+          <a href="/librarian/loans.html" class="btn btn-sm btn-secondary">All Loans</a>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Loan Code</th><th>Book</th><th>Copy</th><th>Member</th><th>Issued</th><th>Due Date</th><th>Status</th></tr>
+            </thead>
+            <tbody id="recentTxBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <script src="/js/charts.js"></script>
+  <script>
+    function toIsoDate(d) {
+      return d.toISOString().slice(0, 10);
+    }
+
+    function setPresetRange(preset) {
+      const to = new Date();
+      const from = new Date();
+      if (preset === 'today') {
+        // same day
+      } else if (preset === '7d') {
+        from.setDate(to.getDate() - 6);
+      } else {
+        from.setDate(to.getDate() - 29);
+      }
+      document.getElementById('fromDate').value = toIsoDate(from);
+      document.getElementById('toDate').value = toIsoDate(to);
+      document.querySelectorAll('.preset-btn').forEach(b => {
+        b.classList.toggle('btn-primary', b.dataset.range === preset);
+        b.classList.toggle('btn-secondary', b.dataset.range !== preset);
+      });
+    }
+
+    async function loadDashboard() {
+      const fromDate = document.getElementById('fromDate').value;
+      const toDate = document.getElementById('toDate').value;
+      const qs = new URLSearchParams();
+      if (fromDate) qs.set('fromDate', fromDate);
+      if (toDate) qs.set('toDate', toDate);
+
+      try {
+        const d = await Api.get('/api/v1/dashboard/staff?' + qs.toString());
+
+        const kpis = [
+          { label: 'Total Books', value: d.totalBooks, foot: `${d.totalCopies} physical copies`, cls: '' },
+          { label: 'Available / Issued', value: `${d.availableCopies} / ${d.issuedCopies}`, foot: `${d.rangeIssuedBooks} issued, ${d.rangeReturnedBooks} returned in range`, cls: 'success' },
+          { label: 'Registered Members', value: d.registeredMembers, foot: `${d.activeReservations} active reservations`, cls: '' },
+          { label: 'Overdue Books', value: d.overdueBooks, foot: 'Requires follow-up', cls: d.overdueBooks > 0 ? 'danger' : 'success' },
+          { label: 'Outstanding Fines', value: UI.formatMoney(d.outstandingFines), foot: `${UI.formatMoney(d.rangeFinesCollected)} collected in range`, cls: 'warning' }
+        ];
+
+        document.getElementById('kpiGrid').innerHTML = kpis.map(k => `
+          <div class="kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">${UI.escapeHtml(k.label)}</span>
+              <span class="kpi-icon ${k.cls}">&bull;</span>
+            </div>
+            <div class="kpi-value">${UI.escapeHtml(k.value)}</div>
+            <div class="kpi-foot">${UI.escapeHtml(k.foot)}</div>
+          </div>
+        `).join('');
+
+        Charts.renderCirculationBarChart(document.getElementById('circulationChart'), d.monthlyCirculation);
+        Charts.renderCategoryBreakdown(document.getElementById('categoryChart'), d.popularCategories);
+
+        document.getElementById('topBooksBody').innerHTML = d.mostBorrowedBooks.length
+          ? d.mostBorrowedBooks.map(b => `<tr><td><a href="/book-details.html?id=${b.bookId}"><strong>${UI.escapeHtml(b.title)}</strong></a></td><td>${UI.escapeHtml(b.categoryName)}</td><td><strong>${b.borrowCount}</strong></td></tr>`).join('')
+          : '<tr><td colspan="3" style="color:var(--text-muted);text-align:center">No borrow records in range.</td></tr>';
+
+        document.getElementById('recentActivitiesBody').innerHTML = d.recentActivities.length
+          ? d.recentActivities.map(a => `<tr><td><strong>${UI.escapeHtml(a.actorUsername)}</strong></td><td><span class="badge badge-neutral">${UI.escapeHtml(a.action)}</span></td><td style="color:var(--text-secondary)">${UI.escapeHtml(a.details)}</td></tr>`).join('')
+          : '<tr><td colspan="3" style="color:var(--text-muted);text-align:center">No recent audit events.</td></tr>';
+
+        document.getElementById('recentTxBody').innerHTML = d.recentTransactions.length
+          ? d.recentTransactions.map(l => `
+              <tr>
+                <td><code>${UI.escapeHtml(l.loanCode)}</code></td>
+                <td>${UI.escapeHtml(l.bookTitle)}</td>
+                <td>${UI.escapeHtml(l.copyCode)}</td>
+                <td>${UI.escapeHtml(l.memberName)}</td>
+                <td>${UI.formatDate(l.issueDate)}</td>
+                <td>${UI.formatDate(l.dueDate)}</td>
+                <td>${UI.statusBadge(l.status)}</td>
+              </tr>
+            `).join('')
+          : '<tr><td colspan="7" style="color:var(--text-muted);text-align:center">No loan transactions yet.</td></tr>';
+      } catch (err) {
+        UI.toast('Dashboard Error', err.message, 'error');
+      }
+    }
+
+    (async () => {
+      const user = await UI.initAppShell({ pageTitle: 'Admin Dashboard', allowedRoles: ['ROLE_ADMIN'] });
+      if (!user) return;
+      setPresetRange('30d');
+      await loadDashboard();
+
+      document.querySelectorAll('.preset-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          setPresetRange(btn.dataset.range);
+          loadDashboard();
+        });
+      });
+      document.getElementById('applyCustomRange').addEventListener('click', () => {
+        document.querySelectorAll('.preset-btn').forEach(b => {
+          b.classList.remove('btn-primary');
+          b.classList.add('btn-secondary');
+        });
+        loadDashboard();
+      });
+    })();
+  </script>
+</body>
+</html>

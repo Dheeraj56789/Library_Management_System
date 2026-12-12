@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Book Inventory — LibraSphere</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <main class="content-container">
+      <div class="toolbar">
+        <div class="toolbar-filters">
+          <div class="search-input-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input type="search" id="invSearch" placeholder="Search title, ISBN, author...">
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:6px;margin:0">
+            <input type="checkbox" id="showArchived" style="width:auto">
+            <span>Include Archived</span>
+          </label>
+        </div>
+        <a href="/admin/add-book.html" class="btn btn-primary">+ Add New Book</a>
+      </div>
+
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Book</th><th>ISBN</th><th>Category</th><th>Total</th><th>Available</th><th>Issued</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="invBody"></tbody>
+          </table>
+        </div>
+        <div id="invPagination" class="pagination"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Copy Management Modal -->
+  <div class="modal-backdrop" id="copiesModal">
+    <div class="modal-panel" style="max-width:700px">
+      <div class="modal-header">
+        <h3 class="modal-title" id="copiesModalTitle">Manage Physical Copies</h3>
+        <button type="button" class="btn btn-sm btn-secondary" onclick="closeCopiesModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="addCopiesForm" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:18px;padding-bottom:16px;border-bottom:1px solid var(--border-color)">
+          <div class="form-group" style="margin:0;width:110px">
+            <label for="addQty">Quantity</label>
+            <input type="number" id="addQty" min="1" max="50" value="1" required>
+          </div>
+          <div class="form-group" style="margin:0;flex:1;min-width:160px">
+            <label for="addShelf">Shelf Location</label>
+            <input type="text" id="addShelf" placeholder="e.g. A-102">
+          </div>
+          <button type="submit" class="btn btn-primary">Add Copies</button>
+        </form>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Copy Code</th><th>Barcode</th><th>Shelf</th><th>Status</th><th>Update Status</th></tr></thead>
+            <tbody id="modalCopiesBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <script>
+    let currentBookId = null;
+    let currentPage = 0;
+
+    async function loadInventory(page = 0) {
+      currentPage = page;
+      const qs = new URLSearchParams({
+        page,
+        size: 15,
+        includeArchived: document.getElementById('showArchived').checked
+      });
+      const search = document.getElementById('invSearch').value.trim();
+      if (search) qs.set('search', search);
+
+      const res = await Api.get('/api/v1/books?' + qs.toString());
+      const body = document.getElementById('invBody');
+      if (!res.content.length) {
+        body.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted)">No books found.</td></tr>';
+        document.getElementById('invPagination').innerHTML = '';
+        return;
+      }
+
+      body.innerHTML = res.content.map(b => `
+        <tr>
+          <td>
+            <a href="/book-details.html?id=${b.id}"><strong>${UI.escapeHtml(b.title)}</strong></a>
+            <div style="font-size:12px;color:var(--text-muted)">${UI.escapeHtml(b.authors.map(a => a.name).join(', '))}</div>
+          </td>
+          <td><code>${UI.escapeHtml(b.isbn)}</code></td>
+          <td>${UI.escapeHtml(b.categoryName)}</td>
+          <td><strong>${b.totalCopies}</strong></td>
+          <td><span class="badge ${b.availableCopies > 0 ? 'badge-success' : 'badge-warning'}">${b.availableCopies}</span></td>
+          <td>${b.issuedCopies}</td>
+          <td>${b.archived ? '<span class="badge badge-neutral">ARCHIVED</span>' : '<span class="badge badge-success">ACTIVE</span>'}</td>
+          <td>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button class="btn btn-sm btn-secondary" onclick="openCopiesModal(${b.id}, '${UI.escapeHtml(b.title).replace(/'/g, "\\'")}')">Copies</button>
+              <a href="/admin/edit-book.html?id=${b.id}" class="btn btn-sm btn-secondary">Edit</a>
+              ${b.archived
+                ? `<button class="btn btn-sm btn-primary" onclick="unarchiveBook(${b.id})">Restore</button>`
+                : `<button class="btn btn-sm btn-danger" onclick="archiveBook(${b.id})">Archive</button>`}
+            </div>
+          </td>
+        </tr>
+      `).join('');
+
+      UI.renderPagination(document.getElementById('invPagination'), res, loadInventory);
+    }
+
+    async function openCopiesModal(bookId, title) {
+      currentBookId = bookId;
+      document.getElementById('copiesModalTitle').textContent = `Physical Copies — ${title}`;
+      document.getElementById('copiesModal').classList.add('open');
+      await refreshModalCopies();
+    }
+
+    function closeCopiesModal() {
+      document.getElementById('copiesModal').classList.remove('open');
+      loadInventory(currentPage);
+    }
+
+    async function refreshModalCopies() {
+      const copies = await Api.get(`/api/v1/books/${currentBookId}/copies`);
+      document.getElementById('modalCopiesBody').innerHTML = copies.map(c => `
+        <tr>
+          <td><code>${UI.escapeHtml(c.copyCode)}</code></td>
+          <td>${UI.escapeHtml(c.barcode)}</td>
+          <td>${UI.escapeHtml(c.shelfLocation || '—')}</td>
+          <td>${UI.statusBadge(c.status)}</td>
+          <td>
+            <select onchange="changeCopyStatus(${c.id}, this.value)" style="padding:5px 8px;width:auto" ${c.status === 'ISSUED' || c.status === 'RESERVED' ? 'disabled' : ''}>
+              ${['AVAILABLE', 'LOST', 'DAMAGED'].map(st => `<option value="${st}" ${c.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+              ${c.status === 'ISSUED' || c.status === 'RESERVED' ? `<option value="${c.status}" selected>${c.status}</option>` : ''}
+            </select>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function changeCopyStatus(copyId, status) {
+      try {
+        await Api.patch(`/api/v1/copies/${copyId}/status`, { status });
+        UI.toast('Copy Updated', `Status changed to ${status}.`, 'success');
+        await refreshModalCopies();
+      } catch (err) {
+        UI.toast('Update Blocked', err.message, 'error');
+        await refreshModalCopies();
+      }
+    }
+
+    async function archiveBook(id) {
+      const ok = await UI.confirmDialog({ title: 'Archive Book', message: 'Archive this book? Books with active loans or pending reservations cannot be archived.', confirmText: 'Archive', danger: true });
+      if (!ok) return;
+      try {
+        await Api.del(`/api/v1/books/${id}`);
+        UI.toast('Archived', 'Book moved to archive.', 'info');
+        loadInventory(currentPage);
+      } catch (err) {
+        UI.toast('Action Blocked', err.message, 'error');
+      }
+    }
+
+    async function unarchiveBook(id) {
+      try {
+        await Api.patch(`/api/v1/books/${id}/unarchive`, {});
+        UI.toast('Restored', 'Book restored to active catalog.', 'success');
+        loadInventory(currentPage);
+      } catch (err) {
+        UI.toast('Error', err.message, 'error');
+      }
+    }
+
+    document.getElementById('addCopiesForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await Api.post(`/api/v1/books/${currentBookId}/copies`, {
+          quantity: Number(document.getElementById('addQty').value),
+          shelfLocation: document.getElementById('addShelf').value.trim() || null
+        });
+        UI.toast('Copies Added', 'New barcoded physical copies generated.', 'success');
+        await refreshModalCopies();
+      } catch (err) {
+        UI.toast('Error', err.message, 'error');
+      }
+    });
+
+    (async () => {
+      const user = await UI.initAppShell({ pageTitle: 'Book Inventory', allowedRoles: ['ROLE_ADMIN', 'ROLE_LIBRARIAN'] });
+      if (!user) return;
+      await loadInventory(0);
+
+      const urlBookId = new URLSearchParams(window.location.search).get('bookId');
+      if (urlBookId) {
+        const b = await Api.get(`/api/v1/books/${urlBookId}`);
+        openCopiesModal(b.id, b.title);
+      }
+
+      let timer;
+      document.getElementById('invSearch').addEventListener('input', () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => loadInventory(0), 250);
+      });
+      document.getElementById('showArchived').addEventListener('change', () => loadInventory(0));
+    })();
+  </script>
+</body>
+</html>

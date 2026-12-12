@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Member Dashboard — LibraSphere</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <main class="content-container">
+      <section class="kpi-grid" id="memberKpiGrid"></section>
+
+      <section class="grid-2" style="margin-bottom:24px">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">My Active Borrowed Books</h2>
+            <a href="/librarian/loans.html" class="btn btn-sm btn-secondary">Full History</a>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Book</th><th>Copy</th><th>Due Date</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody id="myLoansBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">My Active Reservations</h2>
+            <a href="/catalog.html" class="btn btn-sm btn-primary">Browse Catalog</a>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Book</th><th>Queue</th><th>Status</th><th>Action</th></tr></thead>
+              <tbody id="myResBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">Popular Reads in the Library</h2>
+        </div>
+        <div class="card-body">
+          <div id="recommendedGrid" class="book-grid"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <script>
+    async function loadMemberDashboard() {
+      try {
+        const d = await Api.get('/api/v1/dashboard/member');
+        document.getElementById('memberKpiGrid').innerHTML = [
+          { label: 'Member ID', value: d.profile.memberCode, foot: `Expires ${UI.formatDate(d.profile.membershipExpiryDate)} (${d.profile.membershipStatus})`, cls: '' },
+          { label: 'Active Loans', value: `${d.activeLoansCount} / ${d.profile.maxBorrowLimit}`, foot: `${d.overdueLoansCount} overdue`, cls: d.overdueLoansCount > 0 ? 'danger' : 'success' },
+          { label: 'Active Reservations', value: d.activeReservationsCount, foot: 'FIFO queue tracking', cls: '' },
+          { label: 'Outstanding Fines', value: UI.formatMoney(d.outstandingFinesAmount), foot: `${d.unreadNotificationsCount} unread notification(s)`, cls: d.outstandingFinesAmount > 0 ? 'warning' : 'success' }
+        ].map(k => `
+          <div class="kpi-card">
+            <div class="kpi-top"><span class="kpi-label">${k.label}</span><span class="kpi-icon ${k.cls}">&bull;</span></div>
+            <div class="kpi-value" style="font-size:24px">${UI.escapeHtml(k.value)}</div>
+            <div class="kpi-foot">${UI.escapeHtml(k.foot)}</div>
+          </div>
+        `).join('');
+
+        const loansBody = document.getElementById('myLoansBody');
+        loansBody.innerHTML = d.activeLoans.length
+          ? d.activeLoans.map(l => `
+              <tr>
+                <td><a href="/book-details.html?id=${l.bookId}"><strong>${UI.escapeHtml(l.bookTitle)}</strong></a></td>
+                <td><code>${UI.escapeHtml(l.copyCode)}</code></td>
+                <td>${UI.formatDate(l.dueDate)}</td>
+                <td>${UI.statusBadge(l.status)}</td>
+                <td>
+                  ${l.renewalCount < l.maxRenewals
+                    ? `<button class="btn btn-sm btn-secondary" onclick="renewLoan(${l.id})">Renew (${l.renewalCount}/${l.maxRenewals})</button>`
+                    : '<span style="color:var(--text-muted);font-size:12px">Max renewals</span>'}
+                </td>
+              </tr>
+            `).join('')
+          : '<tr><td colspan="5" style="text-align:center;color:var(--text-muted)">No active borrowed books.</td></tr>';
+
+        const resBody = document.getElementById('myResBody');
+        resBody.innerHTML = d.activeReservations.length
+          ? d.activeReservations.map(r => `
+              <tr>
+                <td><a href="/book-details.html?id=${r.bookId}"><strong>${UI.escapeHtml(r.bookTitle)}</strong></a></td>
+                <td>${r.queuePosition > 0 ? '#' + r.queuePosition : 'Ready'}</td>
+                <td>${UI.statusBadge(r.status)}</td>
+                <td><button class="btn btn-sm btn-danger" onclick="cancelRes(${r.id})">Cancel</button></td>
+              </tr>
+            `).join('')
+          : '<tr><td colspan="4" style="text-align:center;color:var(--text-muted)">No active reservations.</td></tr>';
+
+        document.getElementById('recommendedGrid').innerHTML = d.recommendedBooks.map(b => `
+          <article class="book-card">
+            <a href="/book-details.html?id=${b.id}" class="book-cover-box" style="height:170px">
+              ${UI.coverHtml(b)}
+              <span class="book-avail-chip ${b.availableCopies > 0 ? 'avail' : 'out'}">${b.availableCopies > 0 ? b.availableCopies + ' avail' : 'Waitlist'}</span>
+            </a>
+            <div class="book-card-body">
+              <a href="/book-details.html?id=${b.id}" class="book-card-title">${UI.escapeHtml(b.title)}</a>
+              <p class="book-card-author">${UI.escapeHtml(b.authors.map(a => a.name).join(', '))}</p>
+            </div>
+          </article>
+        `).join('');
+      } catch (err) {
+        UI.toast('Error', err.message, 'error');
+      }
+    }
+
+    async function renewLoan(id) {
+      try {
+        await Api.post(`/api/v1/loans/${id}/renew`, {});
+        UI.toast('Loan Renewed', 'Due date extended successfully.', 'success');
+        await loadMemberDashboard();
+      } catch (err) {
+        UI.toast('Renewal Blocked', err.message, 'error');
+      }
+    }
+
+    async function cancelRes(id) {
+      const ok = await UI.confirmDialog({ title: 'Cancel Reservation', message: 'Remove your reservation from the queue?', confirmText: 'Cancel Reservation', danger: true });
+      if (!ok) return;
+      try {
+        await Api.post(`/api/v1/reservations/${id}/cancel`, {});
+        UI.toast('Cancelled', 'Reservation cancelled.', 'info');
+        await loadMemberDashboard();
+      } catch (err) {
+        UI.toast('Error', err.message, 'error');
+      }
+    }
+
+    (async () => {
+      const user = await UI.initAppShell({ pageTitle: 'Member Dashboard', allowedRoles: ['ROLE_MEMBER', 'ROLE_ADMIN', 'ROLE_LIBRARIAN'] });
+      if (!user) return;
+      await loadMemberDashboard();
+    })();
+  </script>
+</body>
+</html>

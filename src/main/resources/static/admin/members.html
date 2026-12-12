@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Member Management — LibraSphere</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <main class="content-container">
+      <div class="toolbar">
+        <div class="toolbar-filters">
+          <div class="search-input-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input type="search" id="memberSearch" placeholder="Search member code, name, username, or email...">
+          </div>
+          <select id="statusFilter" style="width:170px">
+            <option value="">All Statuses</option>
+            <option value="ACTIVE">ACTIVE</option>
+            <option value="SUSPENDED">SUSPENDED</option>
+            <option value="EXPIRED">EXPIRED</option>
+          </select>
+        </div>
+        <button type="button" class="btn btn-primary" id="openNewMemberBtn">+ Register Member</button>
+      </div>
+
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Member ID</th><th>Name &amp; Contact</th><th>Expiry</th><th>Loans</th><th>Fines</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="membersBody"></tbody>
+          </table>
+        </div>
+        <div id="membersPagination" class="pagination"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Register Member Modal -->
+  <div class="modal-backdrop" id="newMemberModal">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h3 class="modal-title">Register New Library Member</h3>
+        <button type="button" class="btn btn-sm btn-secondary" onclick="closeMemberModal()">&times;</button>
+      </div>
+      <form id="newMemberForm">
+        <div class="modal-body">
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="mFullName">Full Name *</label>
+              <input type="text" id="mFullName" required>
+            </div>
+            <div class="form-group">
+              <label for="mUsername">Username *</label>
+              <input type="text" id="mUsername" required minlength="3">
+            </div>
+            <div class="form-group">
+              <label for="mEmail">Email *</label>
+              <input type="email" id="mEmail" required>
+            </div>
+            <div class="form-group">
+              <label for="mPhone">Phone</label>
+              <input type="text" id="mPhone">
+            </div>
+            <div class="form-group">
+              <label for="mPassword">Temporary Password *</label>
+              <input type="password" id="mPassword" required minlength="8">
+            </div>
+            <div class="form-group">
+              <label for="mLimit">Max Borrow Limit</label>
+              <input type="number" id="mLimit" min="1" max="20" value="5">
+            </div>
+            <div class="form-group full">
+              <label for="mAddress">Address</label>
+              <input type="text" id="mAddress">
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeMemberModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Create Member</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <script>
+    let currentPage = 0;
+
+    function closeMemberModal() {
+      document.getElementById('newMemberModal').classList.remove('open');
+    }
+
+    async function loadMembers(page = 0) {
+      currentPage = page;
+      const qs = new URLSearchParams({ page, size: 15 });
+      const s = document.getElementById('memberSearch').value.trim();
+      const st = document.getElementById('statusFilter').value;
+      if (s) qs.set('search', s);
+      if (st) qs.set('status', st);
+
+      const res = await Api.get('/api/v1/members?' + qs.toString());
+      const body = document.getElementById('membersBody');
+      if (!res.content.length) {
+        body.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted)">No members match your query.</td></tr>';
+        document.getElementById('membersPagination').innerHTML = '';
+        return;
+      }
+
+      body.innerHTML = res.content.map(m => `
+        <tr>
+          <td><a href="/admin/member-profile.html?id=${m.id}"><code>${UI.escapeHtml(m.memberCode)}</code></a></td>
+          <td>
+            <strong>${UI.escapeHtml(m.fullName)}</strong>
+            <div style="font-size:12px;color:var(--text-muted)">${UI.escapeHtml(m.email)}</div>
+          </td>
+          <td>${UI.formatDate(m.membershipExpiryDate)}</td>
+          <td>${m.activeLoanCount} / ${m.maxBorrowLimit}</td>
+          <td>${UI.formatMoney(m.outstandingFineAmount)}</td>
+          <td>${UI.statusBadge(m.membershipStatus)}</td>
+          <td>
+            <div style="display:flex;gap:6px">
+              <a href="/admin/member-profile.html?id=${m.id}" class="btn btn-sm btn-secondary">Profile</a>
+              ${m.membershipStatus === 'ACTIVE'
+                ? `<button class="btn btn-sm btn-danger" onclick="toggleStatus(${m.id}, 'SUSPENDED')">Suspend</button>`
+                : `<button class="btn btn-sm btn-success" onclick="toggleStatus(${m.id}, 'ACTIVE')">Reactivate</button>`}
+            </div>
+          </td>
+        </tr>
+      `).join('');
+
+      UI.renderPagination(document.getElementById('membersPagination'), res, loadMembers);
+    }
+
+    async function toggleStatus(id, status) {
+      try {
+        await Api.patch(`/api/v1/members/${id}/status`, { membershipStatus: status });
+        UI.toast('Status Updated', `Membership marked ${status}.`, 'success');
+        loadMembers(currentPage);
+      } catch (err) {
+        UI.toast('Error', err.message, 'error');
+      }
+    }
+
+    (async () => {
+      const user = await UI.initAppShell({ pageTitle: 'Member Management', allowedRoles: ['ROLE_ADMIN', 'ROLE_LIBRARIAN'] });
+      if (!user) return;
+      await loadMembers(0);
+
+      document.getElementById('openNewMemberBtn').addEventListener('click', () => {
+        document.getElementById('newMemberModal').classList.add('open');
+      });
+
+      document.getElementById('newMemberForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          const created = await Api.post('/api/v1/members', {
+            fullName: document.getElementById('mFullName').value.trim(),
+            username: document.getElementById('mUsername').value.trim(),
+            email: document.getElementById('mEmail').value.trim(),
+            phone: document.getElementById('mPhone').value.trim() || null,
+            password: document.getElementById('mPassword').value,
+            maxBorrowLimit: Number(document.getElementById('mLimit').value),
+            address: document.getElementById('mAddress').value.trim() || null
+          });
+          UI.toast('Member Registered', `Assigned code ${created.memberCode}`, 'success');
+          closeMemberModal();
+          e.target.reset();
+          loadMembers(0);
+        } catch (err) {
+          UI.toast('Registration Failed', err.message, 'error');
+        }
+      });
+
+      let timer;
+      document.getElementById('memberSearch').addEventListener('input', () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => loadMembers(0), 250);
+      });
+      document.getElementById('statusFilter').addEventListener('change', () => loadMembers(0));
+    })();
+  </script>
+</body>
+</html>

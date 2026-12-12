@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Issue Book — LibraSphere</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <main class="content-container">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">1. Select Member</h2>
+              <p class="card-subtitle">Verify membership status, borrow quota, and unpaid fine balance</p>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="form-group">
+              <label for="memberLookup">Search Member by Code, Name, or Email</label>
+              <input type="search" id="memberLookup" placeholder="e.g. MEM-2026 or Aarav">
+            </div>
+            <div id="memberResults" style="display:grid;gap:8px;max-height:240px;overflow-y:auto"></div>
+            <div id="selectedMemberCard" style="margin-top:16px;display:none;padding:14px;border-radius:12px;background:var(--accent-soft);border:1px solid rgba(37,99,235,0.25)"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">2. Select Physical Copy</h2>
+              <p class="card-subtitle">Search by barcode, copy code, book title, or ISBN</p>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="form-group">
+              <label for="copyLookup">Search Book Copy</label>
+              <input type="search" id="copyLookup" placeholder="e.g. CPY-, LS-, or Clean Code">
+            </div>
+            <div id="copyResults" style="display:grid;gap:8px;max-height:240px;overflow-y:auto"></div>
+            <div id="selectedCopyCard" style="margin-top:16px;display:none;padding:14px;border-radius:12px;background:var(--success-soft);border:1px solid rgba(5,150,105,0.25)"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:22px">
+        <div class="card-header">
+          <h2 class="card-title">3. Confirm Loan Issuance</h2>
+        </div>
+        <div class="card-body">
+          <form id="issueForm" style="display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap">
+            <div class="form-group" style="margin:0;width:160px">
+              <label for="loanDays">Loan Duration (Days)</label>
+              <input type="number" id="loanDays" min="1" max="90" placeholder="Default (14)">
+            </div>
+            <div class="form-group" style="margin:0;flex:1;min-width:240px">
+              <label for="issueNotes">Desk Notes (Optional)</label>
+              <input type="text" id="issueNotes" placeholder="Condition or pickup verification note">
+            </div>
+            <button type="submit" class="btn btn-primary" id="issueSubmitBtn" disabled>Issue Book Copy</button>
+          </form>
+          <div id="issueConfirmation" class="alert alert-success" style="margin-top:16px;margin-bottom:0"></div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <script>
+    let selectedMember = null;
+    let selectedCopy = null;
+
+    function updateSubmitState() {
+      document.getElementById('issueSubmitBtn').disabled = !(selectedMember && selectedCopy);
+    }
+
+    async function searchMembers(q = '') {
+      const res = await Api.get('/api/v1/members?size=10' + (q ? '&search=' + encodeURIComponent(q) : ''));
+      const box = document.getElementById('memberResults');
+      box.innerHTML = res.content.map(m => `
+        <button type="button" class="btn btn-secondary" style="justify-content:space-between;width:100%;text-align:left" onclick='pickMember(${JSON.stringify(m).replace(/'/g, "&#39;")})'>
+          <span><strong>${UI.escapeHtml(m.fullName)}</strong> <small style="color:var(--text-muted)">(${UI.escapeHtml(m.memberCode)})</small></span>
+          <span>${UI.statusBadge(m.membershipStatus)}</span>
+        </button>
+      `).join('') || '<div style="color:var(--text-muted)">No members found.</div>';
+    }
+
+    function pickMember(m) {
+      selectedMember = m;
+      const card = document.getElementById('selectedMemberCard');
+      card.style.display = 'block';
+      card.innerHTML = `
+        <strong>${UI.escapeHtml(m.fullName)}</strong> (${UI.escapeHtml(m.memberCode)}) &bull; ${UI.statusBadge(m.membershipStatus)}<br>
+        <small>Active Loans: ${m.activeLoanCount} / ${m.maxBorrowLimit} &bull; Unpaid Fines: ${UI.formatMoney(m.outstandingFineAmount)} &bull; Expires: ${UI.formatDate(m.membershipExpiryDate)}</small>
+      `;
+      updateSubmitState();
+    }
+
+    async function searchCopies(q = '') {
+      const res = await Api.get('/api/v1/copies?size=12' + (q ? '&search=' + encodeURIComponent(q) : ''));
+      const box = document.getElementById('copyResults');
+      box.innerHTML = res.content.map(c => `
+        <button type="button" class="btn btn-secondary" style="justify-content:space-between;width:100%;text-align:left" onclick='pickCopy(${JSON.stringify(c).replace(/'/g, "&#39;")})'>
+          <span><strong>${UI.escapeHtml(c.bookTitle)}</strong> <small>(${UI.escapeHtml(c.copyCode)})</small></span>
+          <span>${UI.statusBadge(c.status)}</span>
+        </button>
+      `).join('') || '<div style="color:var(--text-muted)">No physical copies found.</div>';
+    }
+
+    function pickCopy(c) {
+      selectedCopy = c;
+      const card = document.getElementById('selectedCopyCard');
+      card.style.display = 'block';
+      card.innerHTML = `
+        <strong>${UI.escapeHtml(c.bookTitle)}</strong> &bull; ${UI.statusBadge(c.status)}<br>
+        <small>Copy: <code>${UI.escapeHtml(c.copyCode)}</code> &bull; Barcode: <code>${UI.escapeHtml(c.barcode)}</code> &bull; Shelf: ${UI.escapeHtml(c.shelfLocation || '—')}</small>
+      `;
+      updateSubmitState();
+    }
+
+    (async () => {
+      const user = await UI.initAppShell({ pageTitle: 'Issue Book', allowedRoles: ['ROLE_ADMIN', 'ROLE_LIBRARIAN'] });
+      if (!user) return;
+      await Promise.all([searchMembers(), searchCopies()]);
+
+      let t1, t2;
+      document.getElementById('memberLookup').addEventListener('input', (e) => {
+        clearTimeout(t1);
+        t1 = setTimeout(() => searchMembers(e.target.value.trim()), 220);
+      });
+      document.getElementById('copyLookup').addEventListener('input', (e) => {
+        clearTimeout(t2);
+        t2 = setTimeout(() => searchCopies(e.target.value.trim()), 220);
+      });
+
+      document.getElementById('issueForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const conf = document.getElementById('issueConfirmation');
+        conf.className = 'alert';
+        try {
+          const loan = await Api.post('/api/v1/loans/issue', {
+            memberId: selectedMember.id,
+            bookCopyId: selectedCopy.id,
+            loanDays: document.getElementById('loanDays').value ? Number(document.getElementById('loanDays').value) : null,
+            notes: document.getElementById('issueNotes').value.trim() || null
+          });
+          conf.className = 'alert alert-success visible';
+          conf.innerHTML = `Loan <strong>${UI.escapeHtml(loan.loanCode)}</strong> created for <strong>${UI.escapeHtml(loan.memberName)}</strong>. Due date: <strong>${UI.formatDate(loan.dueDate)}</strong>.`;
+          UI.toast('Book Issued', `Loan ${loan.loanCode} confirmed.`, 'success');
+          selectedCopy = null;
+          document.getElementById('selectedCopyCard').style.display = 'none';
+          updateSubmitState();
+          await Promise.all([searchMembers(document.getElementById('memberLookup').value.trim()), searchCopies(document.getElementById('copyLookup').value.trim())]);
+        } catch (err) {
+          UI.toast('Issue Blocked', err.message, 'error');
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

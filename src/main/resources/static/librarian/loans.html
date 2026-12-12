@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Loan History — LibraSphere</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <main class="content-container">
+      <div class="toolbar">
+        <div class="toolbar-filters">
+          <div class="search-input-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input type="search" id="loanSearch" placeholder="Search loan code, book, copy, or member...">
+          </div>
+          <select id="loanStatusFilter" style="width:170px">
+            <option value="">All Statuses</option>
+            <option value="ACTIVE">ACTIVE</option>
+            <option value="OVERDUE">OVERDUE</option>
+            <option value="RETURNED">RETURNED</option>
+            <option value="LOST">LOST</option>
+          </select>
+        </div>
+        <div id="staffLoanBtns"></div>
+      </div>
+
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Loan Code</th><th>Book &amp; Copy</th><th>Member</th><th>Issued</th><th>Due Date</th><th>Renewals</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="loansBody"></tbody>
+          </table>
+        </div>
+        <div id="loansPagination" class="pagination"></div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <script>
+    let isStaff = false;
+    let currentPage = 0;
+
+    async function loadLoans(page = 0) {
+      currentPage = page;
+      const qs = new URLSearchParams({ page, size: 15 });
+      const s = document.getElementById('loanSearch').value.trim();
+      const st = document.getElementById('loanStatusFilter').value;
+      if (s) qs.set('search', s);
+      if (st) qs.set('status', st);
+
+      const endpoint = isStaff ? '/api/v1/loans?' : '/api/v1/loans/my?';
+      const res = await Api.get(endpoint + qs.toString());
+      const body = document.getElementById('loansBody');
+      if (!res.content.length) {
+        body.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted)">No loan records found.</td></tr>';
+        document.getElementById('loansPagination').innerHTML = '';
+        return;
+      }
+
+      body.innerHTML = res.content.map(l => {
+        const canRenew = (l.status === 'ACTIVE' || l.status === 'OVERDUE') && l.renewalCount < l.maxRenewals;
+        return `
+          <tr>
+            <td><code>${UI.escapeHtml(l.loanCode)}</code></td>
+            <td><strong>${UI.escapeHtml(l.bookTitle)}</strong><div style="font-size:12px;color:var(--text-muted)">${UI.escapeHtml(l.copyCode)}</div></td>
+            <td>${UI.escapeHtml(l.memberName)}<div style="font-size:12px;color:var(--text-muted)">${UI.escapeHtml(l.memberCode)}</div></td>
+            <td>${UI.formatDate(l.issueDate)}</td>
+            <td>${UI.formatDate(l.dueDate)}</td>
+            <td>${l.renewalCount} / ${l.maxRenewals}</td>
+            <td>${UI.statusBadge(l.status)}</td>
+            <td>
+              <div style="display:flex;gap:6px">
+                ${canRenew ? `<button class="btn btn-sm btn-secondary" onclick="renewLoan(${l.id})">Renew</button>` : ''}
+                ${isStaff && (l.status === 'ACTIVE' || l.status === 'OVERDUE') ? `<a href="/librarian/return-book.html?code=${encodeURIComponent(l.loanCode)}" class="btn btn-sm btn-primary">Return</a>` : ''}
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      UI.renderPagination(document.getElementById('loansPagination'), res, loadLoans);
+    }
+
+    async function renewLoan(id) {
+      try {
+        await Api.post(`/api/v1/loans/${id}/renew`, {});
+        UI.toast('Loan Renewed', 'Due date extended.', 'success');
+        loadLoans(currentPage);
+      } catch (err) {
+        UI.toast('Renewal Blocked', err.message, 'error');
+      }
+    }
+
+    (async () => {
+      const user = await UI.initAppShell({ pageTitle: 'Loan History' });
+      if (!user) return;
+      const role = UI.getPrimaryRole(user);
+      isStaff = (role === 'ADMIN' || role === 'LIBRARIAN');
+      if (isStaff) {
+        document.getElementById('staffLoanBtns').innerHTML = '<a href="/librarian/issue-book.html" class="btn btn-primary">+ Issue Book</a>';
+      }
+      await loadLoans(0);
+
+      let timer;
+      document.getElementById('loanSearch').addEventListener('input', () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => loadLoans(0), 250);
+      });
+      document.getElementById('loanStatusFilter').addEventListener('change', () => loadLoans(0));
+    })();
+  </script>
+</body>
+</html>

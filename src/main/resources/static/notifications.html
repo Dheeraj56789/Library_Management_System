@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Notifications — LibraSphere</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <main class="content-container">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Notification Center</h2>
+            <p class="card-subtitle">Loan confirmations, due-soon reminders, reservations, and fine notices</p>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center">
+            <select id="unreadFilter" style="width:150px">
+              <option value="all">All Notifications</option>
+              <option value="unread">Unread Only</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" id="markAllReadBtn">Mark All Read</button>
+          </div>
+        </div>
+        <div id="notifList" class="card-body"></div>
+        <div id="notifPagination" class="pagination"></div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <script>
+    let currentPage = 0;
+
+    async function loadNotifications(page = 0) {
+      currentPage = page;
+      const unreadOnly = document.getElementById('unreadFilter').value === 'unread';
+      const qs = new URLSearchParams({ page, size: 15 });
+      if (unreadOnly) qs.set('unreadOnly', 'true');
+
+      try {
+        const res = await Api.get('/api/v1/notifications?' + qs.toString());
+        const list = document.getElementById('notifList');
+        if (!res.content.length) {
+          list.innerHTML = '<div class="empty-state"><h3>All Caught Up</h3><p>No notifications match your current filter.</p></div>';
+          document.getElementById('notifPagination').innerHTML = '';
+          return;
+        }
+        list.innerHTML = `<div style="display:grid;gap:10px">${res.content.map(n => `
+          <div style="padding:14px 16px;border-radius:12px;border:1px solid var(--border-color);background:${n.read ? 'var(--bg-surface)' : 'var(--accent-soft)'};display:flex;justify-content:space-between;align-items:flex-start;gap:16px">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+                <span class="badge ${n.read ? 'badge-neutral' : 'badge-info'}">${UI.escapeHtml(n.type.replace(/_/g, ' '))}</span>
+                <strong>${UI.escapeHtml(n.title)}</strong>
+              </div>
+              <p style="margin:0 0 6px;color:var(--text-secondary)">${UI.escapeHtml(n.message)}</p>
+              <div style="font-size:12px;color:var(--text-muted)">${UI.formatDateTime(n.createdAt)}</div>
+            </div>
+            ${n.read ? '<span style="font-size:12px;color:var(--text-muted)">Read</span>' : `<button class="btn btn-sm btn-secondary" onclick="markRead(${n.id})">Mark Read</button>`}
+          </div>
+        `).join('')}</div>`;
+        UI.renderPagination(document.getElementById('notifPagination'), res, loadNotifications);
+      } catch (err) {
+        UI.toast('Error', err.message, 'error');
+      }
+    }
+
+    async function markRead(id) {
+      try {
+        await Api.patch(`/api/v1/notifications/${id}/read`, {});
+        await loadNotifications(currentPage);
+        UI.refreshUnreadCount();
+      } catch (err) {
+        UI.toast('Error', err.message, 'error');
+      }
+    }
+
+    (async () => {
+      const user = await UI.initAppShell({ pageTitle: 'Notifications' });
+      if (!user) return;
+      await loadNotifications(0);
+      document.getElementById('unreadFilter').addEventListener('change', () => loadNotifications(0));
+      document.getElementById('markAllReadBtn').addEventListener('click', async () => {
+        try {
+          const res = await Api.post('/api/v1/notifications/read-all', {});
+          UI.toast('Updated', res.message, 'success');
+          await loadNotifications(0);
+          UI.refreshUnreadCount();
+        } catch (err) {
+          UI.toast('Error', err.message, 'error');
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

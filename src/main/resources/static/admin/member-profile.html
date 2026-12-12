@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Member Profile — LibraSphere</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <main class="content-container">
+      <div style="margin-bottom:16px">
+        <a href="/admin/members.html" class="btn btn-secondary btn-sm">&larr; Back to Members</a>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:24px">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title" id="memberHeading">Member Profile</h2>
+              <p class="card-subtitle" id="memberCodeSub"></p>
+            </div>
+            <span id="memberStatusBadge"></span>
+          </div>
+          <div class="card-body">
+            <form id="editMemberForm">
+              <div class="form-grid">
+                <div class="form-group">
+                  <label for="fName">Full Name *</label>
+                  <input type="text" id="fName" required>
+                </div>
+                <div class="form-group">
+                  <label for="fEmail">Email *</label>
+                  <input type="email" id="fEmail" required>
+                </div>
+                <div class="form-group">
+                  <label for="fPhone">Phone</label>
+                  <input type="text" id="fPhone">
+                </div>
+                <div class="form-group">
+                  <label for="fLimit">Max Borrow Limit</label>
+                  <input type="number" id="fLimit" min="1" max="20" required>
+                </div>
+                <div class="form-group">
+                  <label for="fExpiry">Membership Expiry *</label>
+                  <input type="date" id="fExpiry" required>
+                </div>
+                <div class="form-group">
+                  <label for="fStatus">Membership Status</label>
+                  <select id="fStatus">
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="SUSPENDED">SUSPENDED</option>
+                    <option value="EXPIRED">EXPIRED</option>
+                  </select>
+                </div>
+                <div class="form-group full">
+                  <label for="fAddress">Address</label>
+                  <input type="text" id="fAddress">
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary">Save Member Record</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Member Summary &amp; Fines</h2>
+          </div>
+          <div class="card-body" id="memberStatsBox"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Borrowing History</h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Loan Code</th><th>Book</th><th>Copy</th><th>Issued</th><th>Due Date</th><th>Returned</th><th>Status</th></tr></thead>
+            <tbody id="memberLoansBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <script>
+    const memberId = new URLSearchParams(window.location.search).get('id');
+
+    async function loadProfile() {
+      const [m, loans, fines] = await Promise.all([
+        Api.get(`/api/v1/members/${memberId}`),
+        Api.get(`/api/v1/loans?memberId=${memberId}&size=30`),
+        Api.get(`/api/v1/fines?memberId=${memberId}&size=20`)
+      ]);
+
+      document.getElementById('memberHeading').textContent = m.fullName;
+      document.getElementById('memberCodeSub').textContent = `${m.memberCode} • Member since ${UI.formatDate(m.membershipStartDate)}`;
+      document.getElementById('memberStatusBadge').innerHTML = UI.statusBadge(m.membershipStatus);
+
+      document.getElementById('fName').value = m.fullName;
+      document.getElementById('fEmail').value = m.email;
+      document.getElementById('fPhone').value = m.phone || '';
+      document.getElementById('fLimit').value = m.maxBorrowLimit;
+      document.getElementById('fExpiry').value = m.membershipExpiryDate;
+      document.getElementById('fStatus').value = m.membershipStatus;
+      document.getElementById('fAddress').value = m.address || '';
+
+      document.getElementById('memberStatsBox').innerHTML = `
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:18px">
+          <div class="kpi-card" style="padding:14px"><span class="kpi-label">Active Loans</span><strong style="font-size:22px">${m.activeLoanCount} / ${m.maxBorrowLimit}</strong></div>
+          <div class="kpi-card" style="padding:14px"><span class="kpi-label">Outstanding Fines</span><strong style="font-size:22px">${UI.formatMoney(m.outstandingFineAmount)}</strong></div>
+        </div>
+        <h4 style="margin:0 0 10px">Recent Fines</h4>
+        ${fines.content.length ? fines.content.map(f => `
+          <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border-color)">
+            <span>${UI.escapeHtml(f.fineCode)} (${UI.escapeHtml(f.bookTitle)})</span>
+            <span>${UI.formatMoney(f.remainingBalance)} ${UI.statusBadge(f.status)}</span>
+          </div>
+        `).join('') : '<p style="color:var(--text-muted);margin:0">No fine records.</p>'}
+      `;
+
+      document.getElementById('memberLoansBody').innerHTML = loans.content.length
+        ? loans.content.map(l => `
+            <tr>
+              <td><code>${UI.escapeHtml(l.loanCode)}</code></td>
+              <td>${UI.escapeHtml(l.bookTitle)}</td>
+              <td><code>${UI.escapeHtml(l.copyCode)}</code></td>
+              <td>${UI.formatDate(l.issueDate)}</td>
+              <td>${UI.formatDate(l.dueDate)}</td>
+              <td>${UI.formatDate(l.returnDate)}</td>
+              <td>${UI.statusBadge(l.status)}</td>
+            </tr>
+          `).join('')
+        : '<tr><td colspan="7" style="text-align:center;color:var(--text-muted)">No borrowing history.</td></tr>';
+    }
+
+    (async () => {
+      const user = await UI.initAppShell({ pageTitle: 'Member Profile', allowedRoles: ['ROLE_ADMIN', 'ROLE_LIBRARIAN'] });
+      if (!user || !memberId) return;
+      await loadProfile();
+
+      document.getElementById('editMemberForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await Api.put(`/api/v1/members/${memberId}`, {
+            fullName: document.getElementById('fName').value.trim(),
+            email: document.getElementById('fEmail').value.trim(),
+            phone: document.getElementById('fPhone').value.trim() || null,
+            maxBorrowLimit: Number(document.getElementById('fLimit').value),
+            membershipExpiryDate: document.getElementById('fExpiry').value,
+            membershipStatus: document.getElementById('fStatus').value,
+            address: document.getElementById('fAddress').value.trim() || null
+          });
+          UI.toast('Saved', 'Member profile updated.', 'success');
+          await loadProfile();
+        } catch (err) {
+          UI.toast('Save Failed', err.message, 'error');
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

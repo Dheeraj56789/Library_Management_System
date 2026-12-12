@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Edit Book — LibraSphere</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <main class="content-container">
+      <div class="card" style="max-width:860px;margin:0 auto">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Edit Book Details</h2>
+            <p class="card-subtitle">Modify bibliographic metadata or replace the cover image</p>
+          </div>
+          <a href="/admin/inventory.html" class="btn btn-secondary btn-sm">Back to Inventory</a>
+        </div>
+        <div class="card-body">
+          <form id="editBookForm">
+            <div class="form-grid">
+              <div class="form-group full">
+                <label for="title">Book Title *</label>
+                <input type="text" id="title" required>
+              </div>
+              <div class="form-group">
+                <label for="isbn">ISBN *</label>
+                <input type="text" id="isbn" required>
+              </div>
+              <div class="form-group">
+                <label for="categoryId">Category *</label>
+                <select id="categoryId" required></select>
+              </div>
+              <div class="form-group">
+                <label for="authorSelect">Authors (Ctrl/Cmd for multiple)</label>
+                <select id="authorSelect" multiple style="min-height:96px"></select>
+              </div>
+              <div class="form-group">
+                <label for="newAuthors">Add New Author(s) (comma-separated)</label>
+                <input type="text" id="newAuthors">
+                <label for="publisherName" style="margin-top:8px">Publisher Name</label>
+                <input type="text" id="publisherName" list="publisherList">
+                <datalist id="publisherList"></datalist>
+              </div>
+              <div class="form-group">
+                <label for="publicationYear">Publication Year</label>
+                <input type="number" id="publicationYear" min="1000" max="2100">
+              </div>
+              <div class="form-group">
+                <label for="language">Language *</label>
+                <input type="text" id="language" required>
+              </div>
+              <div class="form-group">
+                <label for="edition">Edition</label>
+                <input type="text" id="edition">
+              </div>
+              <div class="form-group">
+                <label for="pageCount">Pages</label>
+                <input type="number" id="pageCount" min="1">
+              </div>
+              <div class="form-group full">
+                <label for="coverFile">Replace Cover Image</label>
+                <input type="file" id="coverFile" accept="image/png,image/jpeg,image/webp">
+                <div id="coverPreviewWrap" style="margin-top:8px;display:none">
+                  <img id="coverPreviewImg" alt="Cover preview" style="height:120px;border-radius:10px;border:1px solid var(--border-color)">
+                </div>
+              </div>
+              <div class="form-group full">
+                <label for="description">Description</label>
+                <textarea id="description" rows="4"></textarea>
+              </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:10px">
+              <a href="/admin/inventory.html" class="btn btn-secondary">Cancel</a>
+              <button type="submit" class="btn btn-primary">Save Changes</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <script>
+    const bookId = new URLSearchParams(window.location.search).get('id');
+    let coverUrl = null;
+
+    document.getElementById('coverFile').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append('file', file);
+      try {
+        const res = await Api.post('/api/v1/books/covers/upload', fd);
+        coverUrl = res.coverImageUrl;
+        document.getElementById('coverPreviewImg').src = coverUrl;
+        document.getElementById('coverPreviewWrap').style.display = 'block';
+        UI.toast('Uploaded', 'Cover updated.', 'success');
+      } catch (err) {
+        UI.toast('Upload Failed', err.message, 'error');
+      }
+    });
+
+    (async () => {
+      const user = await UI.initAppShell({ pageTitle: 'Edit Book', allowedRoles: ['ROLE_ADMIN', 'ROLE_LIBRARIAN'] });
+      if (!user || !bookId) return;
+
+      const [book, cats, authorsRes, pubs] = await Promise.all([
+        Api.get(`/api/v1/books/${bookId}`),
+        Api.get('/api/v1/categories'),
+        Api.get('/api/v1/authors?size=100'),
+        Api.get('/api/v1/publishers')
+      ]);
+
+      const catSel = document.getElementById('categoryId');
+      cats.forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c.id;
+        opt.textContent = c.name;
+        catSel.appendChild(opt);
+      });
+
+      const authSel = document.getElementById('authorSelect');
+      const bookAuthorIds = new Set(book.authors.map(a => a.id));
+      authorsRes.content.forEach(a => {
+        const opt = document.createElement('option');
+        opt.value = a.id;
+        opt.textContent = a.name;
+        opt.selected = bookAuthorIds.has(a.id);
+        authSel.appendChild(opt);
+      });
+
+      pubs.forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p.name;
+        document.getElementById('publisherList').appendChild(opt);
+      });
+
+      document.getElementById('title').value = book.title;
+      document.getElementById('isbn').value = book.isbn;
+      catSel.value = book.categoryId;
+      document.getElementById('publisherName').value = book.publisherName || '';
+      document.getElementById('publicationYear').value = book.publicationYear || '';
+      document.getElementById('language').value = book.language || 'English';
+      document.getElementById('edition').value = book.edition || '';
+      document.getElementById('pageCount').value = book.pageCount || '';
+      document.getElementById('description').value = book.description || '';
+      if (book.coverImageUrl) {
+        coverUrl = book.coverImageUrl;
+        document.getElementById('coverPreviewImg').src = coverUrl;
+        document.getElementById('coverPreviewWrap').style.display = 'block';
+      }
+
+      document.getElementById('editBookForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const payload = {
+          title: document.getElementById('title').value.trim(),
+          isbn: document.getElementById('isbn').value.trim(),
+          categoryId: Number(catSel.value),
+          publisherName: document.getElementById('publisherName').value.trim() || null,
+          publicationYear: document.getElementById('publicationYear').value ? Number(document.getElementById('publicationYear').value) : null,
+          language: document.getElementById('language').value.trim(),
+          edition: document.getElementById('edition').value.trim() || null,
+          pageCount: document.getElementById('pageCount').value ? Number(document.getElementById('pageCount').value) : null,
+          coverImageUrl: coverUrl,
+          authorIds: Array.from(authSel.selectedOptions).map(o => Number(o.value)),
+          newAuthorNames: document.getElementById('newAuthors').value.split(',').map(s => s.trim()).filter(Boolean),
+          description: document.getElementById('description').value.trim() || null
+        };
+        try {
+          await Api.put(`/api/v1/books/${bookId}`, payload);
+          UI.toast('Updated', 'Book metadata saved.', 'success');
+          setTimeout(() => window.location.href = `/book-details.html?id=${bookId}`, 600);
+        } catch (err) {
+          UI.toast('Save Failed', err.message, 'error');
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

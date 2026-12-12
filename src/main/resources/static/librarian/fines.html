@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fine Management — LibraSphere</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <main class="content-container">
+      <div class="toolbar">
+        <div class="toolbar-filters">
+          <div class="search-input-wrap" id="fineSearchWrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input type="search" id="fineSearch" placeholder="Search fine code, loan code, member, or book...">
+          </div>
+          <select id="fineStatusFilter" style="width:180px">
+            <option value="">All Statuses</option>
+            <option value="UNPAID">UNPAID</option>
+            <option value="PARTIALLY_PAID">PARTIALLY PAID</option>
+            <option value="PAID">PAID</option>
+            <option value="WAIVED">WAIVED</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Fine Code</th><th>Member</th><th>Book &amp; Loan</th><th>Overdue</th><th>Total</th><th>Paid</th><th>Balance</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="finesBody"></tbody>
+          </table>
+        </div>
+        <div id="finesPagination" class="pagination"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Record Desk Payment Modal -->
+  <div class="modal-backdrop" id="payFineModal">
+    <div class="modal-panel" style="max-width:460px">
+      <div class="modal-header">
+        <h3 class="modal-title">Record Library Desk Fine Payment</h3>
+        <button type="button" class="btn btn-sm btn-secondary" onclick="closePayModal()">&times;</button>
+      </div>
+      <form id="payFineForm">
+        <div class="modal-body">
+          <p id="payFineSummary" style="margin:0 0 14px;color:var(--text-secondary)"></p>
+          <div class="form-group">
+            <label for="payAmount">Amount Received *</label>
+            <input type="number" id="payAmount" step="0.01" min="0.01" required>
+          </div>
+          <div class="form-group">
+            <label for="payMethod">Payment Method *</label>
+            <select id="payMethod" required>
+              <option value="CASH">Cash (Library Desk)</option>
+              <option value="CARD_COUNTER">Card Terminal (Counter)</option>
+              <option value="BANK_TRANSFER">Verified Bank Transfer</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="payNotes">Receipt / Reference Notes</label>
+            <input type="text" id="payNotes" placeholder="Receipt number or desk notes">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closePayModal()">Cancel</button>
+          <button type="submit" class="btn btn-success">Record Payment</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Payment History Modal -->
+  <div class="modal-backdrop" id="historyModal">
+    <div class="modal-panel" style="max-width:560px">
+      <div class="modal-header">
+        <h3 class="modal-title">Fine Payment Ledger</h3>
+        <button type="button" class="btn btn-sm btn-secondary" onclick="document.getElementById('historyModal').classList.remove('open')">&times;</button>
+      </div>
+      <div class="modal-body" id="historyModalBody"></div>
+    </div>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <script>
+    let isStaff = false;
+    let currentPage = 0;
+    let activeFineId = null;
+    let fineCache = new Map();
+
+    function closePayModal() {
+      document.getElementById('payFineModal').classList.remove('open');
+    }
+
+    async function loadFines(page = 0) {
+      currentPage = page;
+      const qs = new URLSearchParams({ page, size: 15 });
+      const s = document.getElementById('fineSearch').value.trim();
+      const st = document.getElementById('fineStatusFilter').value;
+      if (isStaff && s) qs.set('search', s);
+      if (st) qs.set('status', st);
+
+      const endpoint = isStaff ? '/api/v1/fines?' : '/api/v1/fines/my?';
+      const res = await Api.get(endpoint + qs.toString());
+      const body = document.getElementById('finesBody');
+      fineCache.clear();
+      if (!res.content.length) {
+        body.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-muted)">No fine records found.</td></tr>';
+        document.getElementById('finesPagination').innerHTML = '';
+        return;
+      }
+
+      body.innerHTML = res.content.map(f => {
+        fineCache.set(f.id, f);
+        const actionable = isStaff && (f.status === 'UNPAID' || f.status === 'PARTIALLY_PAID');
+        return `
+          <tr>
+            <td><code>${UI.escapeHtml(f.fineCode)}</code></td>
+            <td>${UI.escapeHtml(f.memberName)}<div style="font-size:12px;color:var(--text-muted)">${UI.escapeHtml(f.memberCode)}</div></td>
+            <td><strong>${UI.escapeHtml(f.bookTitle)}</strong><div style="font-size:12px;color:var(--text-muted)">${UI.escapeHtml(f.loanCode)}</div></td>
+            <td>${f.overdueDays}d</td>
+            <td>${UI.formatMoney(f.amount)}</td>
+            <td>${UI.formatMoney(f.paidAmount)}</td>
+            <td><strong>${UI.formatMoney(f.remainingBalance)}</strong></td>
+            <td>${UI.statusBadge(f.status)}</td>
+            <td>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button class="btn btn-sm btn-secondary" onclick="showHistory(${f.id})">History</button>
+                ${actionable ? `<button class="btn btn-sm btn-success" onclick="openPayModal(${f.id})">Record Pay</button>` : ''}
+                ${actionable ? `<button class="btn btn-sm btn-danger" onclick="waiveFine(${f.id})">Waive</button>` : ''}
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      UI.renderPagination(document.getElementById('finesPagination'), res, loadFines);
+    }
+
+    function openPayModal(fineId) {
+      const f = fineCache.get(fineId);
+      activeFineId = fineId;
+      document.getElementById('payFineSummary').textContent = `Fine ${f.fineCode} (${f.memberName}) — Remaining balance: ${UI.formatMoney(f.remainingBalance)}`;
+      document.getElementById('payAmount').value = Number(f.remainingBalance).toFixed(2);
+      document.getElementById('payAmount').max = Number(f.remainingBalance).toFixed(2);
+      document.getElementById('payFineModal').classList.add('open');
+    }
+
+    function showHistory(fineId) {
+      const f = fineCache.get(fineId);
+      const box = document.getElementById('historyModalBody');
+      if (!f.payments || !f.payments.length) {
+        box.innerHTML = '<p style="color:var(--text-muted);margin:0">No payments or waivers recorded for this fine yet.</p>';
+      } else {
+        box.innerHTML = `
+          <table>
+            <thead><tr><th>Ref</th><th>Method</th><th>Amount</th><th>Received By</th><th>Date</th></tr></thead>
+            <tbody>
+              ${f.payments.map(p => `
+                <tr>
+                  <td><code>${UI.escapeHtml(p.paymentReference)}</code></td>
+                  <td>${UI.escapeHtml(p.paymentMethod)}</td>
+                  <td><strong>${UI.formatMoney(p.amount)}</strong></td>
+                  <td>${UI.escapeHtml(p.receivedByName)}</td>
+                  <td>${UI.formatDateTime(p.paidAt)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `;
+      }
+      document.getElementById('historyModal').classList.add('open');
+    }
+
+    async function waiveFine(fineId) {
+      const ok = await UI.confirmDialog({ title: 'Waive Fine', message: 'Waive the remaining unpaid balance on this fine? This will be recorded in the audit log.', confirmText: 'Waive Fine', danger: true });
+      if (!ok) return;
+      try {
+        await Api.post(`/api/v1/fines/${fineId}/waive`, { reason: 'Administrative waiver at library desk' });
+        UI.toast('Fine Waived', 'Remaining balance waived.', 'info');
+        loadFines(currentPage);
+      } catch (err) {
+        UI.toast('Error', err.message, 'error');
+      }
+    }
+
+    document.getElementById('payFineForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await Api.post(`/api/v1/fines/${activeFineId}/payments`, {
+          amount: Number(document.getElementById('payAmount').value),
+          paymentMethod: document.getElementById('payMethod').value,
+          notes: document.getElementById('payNotes').value.trim() || null
+        });
+        UI.toast('Payment Recorded', 'Fine balance updated.', 'success');
+        closePayModal();
+        e.target.reset();
+        loadFines(currentPage);
+      } catch (err) {
+        UI.toast('Payment Error', err.message, 'error');
+      }
+    });
+
+    (async () => {
+      const user = await UI.initAppShell({ pageTitle: 'Fine Management' });
+      if (!user) return;
+      const role = UI.getPrimaryRole(user);
+      isStaff = (role === 'ADMIN' || role === 'LIBRARIAN');
+      if (!isStaff) {
+        document.getElementById('fineSearchWrap').style.display = 'none';
+      }
+      await loadFines(0);
+
+      let timer;
+      document.getElementById('fineSearch').addEventListener('input', () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => loadFines(0), 250);
+      });
+      document.getElementById('fineStatusFilter').addEventListener('change', () => loadFines(0));
+    })();
+  </script>
+</body>
+</html>

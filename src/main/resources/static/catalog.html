@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Book Catalog — LibraSphere</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <main class="content-container">
+      <div class="card" style="margin-bottom:22px">
+        <div class="card-body">
+          <form id="catalogFilterForm" class="toolbar" style="margin-bottom:0">
+            <div class="toolbar-filters">
+              <div class="search-input-wrap">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <input type="search" id="searchInput" placeholder="Search title, ISBN, author, or publisher...">
+              </div>
+              <select id="categoryFilter" style="width:190px">
+                <option value="">All Categories</option>
+              </select>
+              <input type="number" id="yearFilter" placeholder="Year" min="1000" max="2100" style="width:110px">
+              <select id="sortFilter" style="width:170px">
+                <option value="newest">Sort: Newest</option>
+                <option value="title">Sort: Title (A-Z)</option>
+                <option value="popularity">Sort: Popularity</option>
+              </select>
+              <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer">
+                <input type="checkbox" id="availableOnly" style="width:auto">
+                <span>Available only</span>
+              </label>
+            </div>
+            <button type="submit" class="btn btn-primary">Apply Filters</button>
+          </form>
+        </div>
+      </div>
+
+      <div id="catalogGrid" class="book-grid"></div>
+      <div class="card" style="margin-top:20px">
+        <div id="catalogPagination" class="pagination"></div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <script>
+    let currentUser = null;
+    let currentPage = 0;
+
+    async function loadCategories() {
+      const cats = await Api.get('/api/v1/categories', { skipAuthRedirect: true });
+      const sel = document.getElementById('categoryFilter');
+      cats.forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c.id;
+        opt.textContent = c.name;
+        sel.appendChild(opt);
+      });
+    }
+
+    async function loadBooks(page = 0) {
+      currentPage = page;
+      const grid = document.getElementById('catalogGrid');
+      grid.innerHTML = Array(8).fill('<div class="card"><div class="skeleton" style="height:210px"></div><div style="padding:16px"><div class="skeleton" style="height:18px;margin-bottom:8px"></div><div class="skeleton" style="height:14px;width:65%"></div></div></div>').join('');
+
+      const params = new URLSearchParams({ page, size: 12, sort: document.getElementById('sortFilter').value });
+      const search = document.getElementById('searchInput').value.trim();
+      const cat = document.getElementById('categoryFilter').value;
+      const yr = document.getElementById('yearFilter').value;
+      const avail = document.getElementById('availableOnly').checked;
+
+      if (search) params.set('search', search);
+      if (cat) params.set('categoryId', cat);
+      if (yr) params.set('publicationYear', yr);
+      if (avail) params.set('availableOnly', 'true');
+
+      try {
+        const res = await Api.get('/api/v1/books?' + params.toString(), { skipAuthRedirect: true });
+        if (!res.content || res.content.length === 0) {
+          grid.innerHTML = '<div class="card empty-state" style="grid-column:1/-1"><h3>No Matching Books Found</h3><p>Try clearing filters or searching by a different title, author, or ISBN.</p></div>';
+          document.getElementById('catalogPagination').innerHTML = '';
+          return;
+        }
+
+        grid.innerHTML = res.content.map(book => `
+          <article class="book-card">
+            <a href="/book-details.html?id=${book.id}" class="book-cover-box">
+              ${UI.coverHtml(book)}
+              <span class="book-avail-chip ${book.availableCopies > 0 ? 'avail' : 'out'}">
+                ${book.availableCopies > 0 ? `${book.availableCopies} Available` : 'Checked Out'}
+              </span>
+            </a>
+            <div class="book-card-body">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                <span class="badge badge-neutral">${UI.escapeHtml(book.categoryName)}</span>
+                <span style="font-size:11.5px;color:var(--text-muted)">${book.publicationYear || ''}</span>
+              </div>
+              <a href="/book-details.html?id=${book.id}" class="book-card-title">${UI.escapeHtml(book.title)}</a>
+              <p class="book-card-author">${UI.escapeHtml(book.authors.map(a => a.name).join(', '))}</p>
+              <div class="book-card-foot">
+                <span style="font-size:12px;color:var(--text-muted)">ISBN ${UI.escapeHtml(book.isbn)}</span>
+                <a href="/book-details.html?id=${book.id}" class="btn btn-sm btn-secondary">Details</a>
+              </div>
+            </div>
+          </article>
+        `).join('');
+
+        UI.renderPagination(document.getElementById('catalogPagination'), res, loadBooks);
+      } catch (err) {
+        UI.toast('Catalog Error', err.message, 'error');
+      }
+    }
+
+    (async () => {
+      currentUser = await UI.initAppShell({ pageTitle: 'Book Catalog', requireAuth: false });
+      await loadCategories();
+      const urlSearch = new URLSearchParams(window.location.search).get('search');
+      if (urlSearch) document.getElementById('searchInput').value = urlSearch;
+      await loadBooks(0);
+
+      document.getElementById('catalogFilterForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        loadBooks(0);
+      });
+      ['categoryFilter', 'sortFilter', 'availableOnly'].forEach(id => {
+        document.getElementById(id).addEventListener('change', () => loadBooks(0));
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LibraSphere — Smart Library Management System</title>
+  <link rel="stylesheet" href="/css/app.css">
+  <style>
+    .hero {
+      background: radial-gradient(circle at top right, rgba(37, 99, 235, 0.28), transparent 48%),
+                  linear-gradient(155deg, #060d1b 0%, #0b162c 55%, #11244a 100%);
+      color: #fff;
+      padding: 84px 24px 76px;
+    }
+    .hero-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.25fr 0.95fr;
+      gap: 44px;
+      align-items: center;
+    }
+    .hero-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(59, 130, 246, 0.16);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      color: #93c5fd;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      margin-bottom: 18px;
+    }
+    .hero h1 {
+      font-size: clamp(32px, 4.4vw, 52px);
+      line-height: 1.1;
+      letter-spacing: -0.03em;
+      margin: 0 0 18px;
+    }
+    .hero p {
+      color: #cbd5e1;
+      font-size: 16.5px;
+      margin: 0 0 28px;
+      max-width: 560px;
+    }
+    .hero-preview {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 18px;
+      padding: 24px;
+      backdrop-filter: blur(12px);
+    }
+    .section-wrap {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 64px 24px;
+    }
+    .feature-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-color);
+      border-radius: 16px;
+      padding: 24px;
+    }
+    @media (max-width: 960px) {
+      .hero-inner { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="public-header">
+    <div class="public-header-inner">
+      <a href="/index.html" style="display:flex;align-items:center;gap:12px;color:#fff">
+        <div class="brand-mark">L</div>
+        <div class="brand-text">
+          <span class="brand-name">LibraSphere</span>
+          <span class="brand-sub">Smart Library OS</span>
+        </div>
+      </a>
+      <nav class="public-nav">
+        <a href="/catalog.html">Browse Catalog</a>
+        <a href="#features">Platform Features</a>
+        <button type="button" class="icon-btn" id="themeToggleBtn" style="background:rgba(255,255,255,0.08);border-color:rgba(255,255,255,0.16);color:#fff"></button>
+        <span id="publicAuthLinks" style="display:flex;gap:10px;align-items:center">
+          <a href="/login.html" class="btn btn-sm btn-secondary">Sign In</a>
+          <a href="/register.html" class="btn btn-sm btn-primary">Member Sign Up</a>
+        </span>
+      </nav>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="hero-inner">
+      <div>
+        <div class="hero-pill">Enterprise Library Operations &bull; MySQL 8 + Spring Boot</div>
+        <h1>Modern Library Operations, Circulation &amp; Discovery.</h1>
+        <p>LibraSphere unifies physical copy tracking, pessimistic-locked loan issuance, FIFO reservation queues, automated fine ledgers, and live analytics in one responsive workspace.</p>
+        <div style="display:flex;gap:12px;flex-wrap:wrap">
+          <a href="/catalog.html" class="btn btn-primary" style="padding:12px 22px;font-size:14.5px">Explore Book Catalog</a>
+          <a href="/register.html" class="btn btn-secondary" style="padding:12px 22px;font-size:14.5px">Create Member Account</a>
+          <a href="/login.html" class="btn btn-secondary" style="padding:12px 22px;font-size:14.5px;background:rgba(255,255,255,0.08);color:#fff;border-color:rgba(255,255,255,0.2)">Staff &amp; Member Login</a>
+        </div>
+      </div>
+
+      <div class="hero-preview">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+          <strong style="font-size:14px;color:#fff">Quick Catalog Search</strong>
+          <span style="font-size:12px;color:#93c5fd">Live Inventory</span>
+        </div>
+        <form id="heroSearchForm" style="display:flex;gap:8px;margin-bottom:18px">
+          <input type="search" id="heroSearchInput" placeholder="Search title, author, ISBN, or publisher..." style="background:rgba(15,23,42,0.85);color:#fff;border-color:rgba(255,255,255,0.18)">
+          <button type="submit" class="btn btn-primary">Search</button>
+        </form>
+        <div id="heroFeaturedBooks" style="display:grid;gap:10px">
+          <div class="skeleton" style="height:54px"></div>
+          <div class="skeleton" style="height:54px"></div>
+          <div class="skeleton" style="height:54px"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section-wrap" id="features">
+    <div style="margin-bottom:28px">
+      <h2 style="font-size:26px;margin:0 0 6px;letter-spacing:-0.02em">Built for Real Library Workflows</h2>
+      <p style="color:var(--text-muted);margin:0">Every workflow is backed by transactional MySQL persistence, role-based access control, and full auditability.</p>
+    </div>
+    <div class="grid-3">
+      <div class="feature-card">
+        <h3 style="margin:0 0 8px;font-size:16px">Concurrency-Safe Circulation</h3>
+        <p style="margin:0;color:var(--text-secondary)">Pessimistic row locking prevents double-issuing the same physical copy while validating member limits and overdue fine holds.</p>
+      </div>
+      <div class="feature-card">
+        <h3 style="margin:0 0 8px;font-size:16px">FIFO Reservation Queues</h3>
+        <p style="margin:0;color:var(--text-secondary)">Members reserve checked-out titles in strict first-in, first-out order with automatic pickup notifications and expiry rules.</p>
+      </div>
+      <div class="feature-card">
+        <h3 style="margin:0 0 8px;font-size:16px">Fine Ledger &amp; Reports</h3>
+        <p style="margin:0;color:var(--text-secondary)">Decimal-accurate overdue fines, partial/full desk payments, waivers, CSV exports, and real-time KPI dashboards.</p>
+      </div>
+    </div>
+  </section>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <script>
+    UI.initTheme();
+    document.getElementById('themeToggleBtn').addEventListener('click', UI.toggleTheme);
+
+    document.getElementById('heroSearchForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = document.getElementById('heroSearchInput').value.trim();
+      window.location.href = '/catalog.html' + (q ? '?search=' + encodeURIComponent(q) : '');
+    });
+
+    (async () => {
+      try {
+        const user = await Api.get('/api/v1/auth/me', { skipAuthRedirect: true });
+        if (user && user.username) {
+          document.getElementById('publicAuthLinks').innerHTML = `
+            <a href="${UI.getHomeUrl(user)}" class="btn btn-sm btn-primary">Go to Dashboard</a>
+          `;
+        }
+      } catch (_) {}
+
+      try {
+        const books = await Api.get('/api/v1/books?size=3&sort=popularity', { skipAuthRedirect: true });
+        const box = document.getElementById('heroFeaturedBooks');
+        if (!books.content || books.content.length === 0) {
+          box.innerHTML = '<div style="color:#94a3b8;font-size:13px">No books indexed yet.</div>';
+          return;
+        }
+        box.innerHTML = books.content.map(b => `
+          <a href="/book-details.html?id=${b.id}" style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-radius:10px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);color:#fff">
+            <div>
+              <div style="font-weight:600;font-size:13.5px">${UI.escapeHtml(b.title)}</div>
+              <div style="font-size:12px;color:#94a3b8">${UI.escapeHtml(b.authors.map(a => a.name).join(', '))} &bull; ${UI.escapeHtml(b.categoryName)}</div>
+            </div>
+            <span class="badge ${b.availableCopies > 0 ? 'badge-success' : 'badge-warning'}">${b.availableCopies > 0 ? b.availableCopies + ' avail' : 'Waitlist'}</span>
+          </a>
+        `).join('');
+      } catch (_) {
+        document.getElementById('heroFeaturedBooks').innerHTML = '<div style="color:#94a3b8;font-size:13px">Browse catalog to discover titles.</div>';
+      }
+    })();
+  </script>
+</body>
+</html>

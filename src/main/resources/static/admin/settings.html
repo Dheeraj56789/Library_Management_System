@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Settings &amp; Users — LibraSphere</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <main class="content-container">
+      <div class="grid-2" style="margin-bottom:24px">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Library Policy Settings</h2>
+              <p class="card-subtitle">Configure loan duration, fine rates, renewal limits, and reservation expiry</p>
+            </div>
+          </div>
+          <div class="card-body" id="settingsList"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Create Staff / User Account</h2>
+              <p class="card-subtitle">Provision Librarian or Admin accounts securely</p>
+            </div>
+          </div>
+          <div class="card-body">
+            <form id="createUserForm">
+              <div class="form-grid">
+                <div class="form-group">
+                  <label for="uFullName">Full Name *</label>
+                  <input type="text" id="uFullName" required>
+                </div>
+                <div class="form-group">
+                  <label for="uUsername">Username *</label>
+                  <input type="text" id="uUsername" required minlength="3">
+                </div>
+                <div class="form-group">
+                  <label for="uEmail">Email *</label>
+                  <input type="email" id="uEmail" required>
+                </div>
+                <div class="form-group">
+                  <label for="uRole">Role *</label>
+                  <select id="uRole" required>
+                    <option value="ROLE_LIBRARIAN">LIBRARIAN</option>
+                    <option value="ROLE_ADMIN">ADMIN</option>
+                    <option value="ROLE_MEMBER">MEMBER</option>
+                  </select>
+                </div>
+                <div class="form-group full">
+                  <label for="uPassword">Password (min 8 chars) *</label>
+                  <input type="password" id="uPassword" required minlength="8">
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary">Create User Account</button>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:24px">
+        <div class="card-header">
+          <h2 class="card-title">System Users</h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Username</th><th>Name</th><th>Email</th><th>Roles</th><th>Status</th><th>Last Login</th><th>Toggle</th></tr></thead>
+            <tbody id="usersBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">Audit Logs</h2>
+          <input type="search" id="auditSearch" placeholder="Filter audit trail..." style="width:240px">
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Timestamp</th><th>Actor</th><th>Action</th><th>Entity</th><th>Details</th><th>IP</th></tr></thead>
+            <tbody id="auditBody"></tbody>
+          </table>
+        </div>
+        <div id="auditPagination" class="pagination"></div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <script>
+    async function loadSettings() {
+      const settings = await Api.get('/api/v1/settings');
+      document.getElementById('settingsList').innerHTML = settings.map(s => `
+        <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border-color)">
+          <div style="flex:1">
+            <div style="font-weight:600;font-size:13.5px">${UI.escapeHtml(s.settingKey)}</div>
+            <div style="font-size:12px;color:var(--text-muted)">${UI.escapeHtml(s.description || '')}</div>
+          </div>
+          <input type="text" id="set_${s.settingKey}" value="${UI.escapeHtml(s.settingValue)}" style="width:150px">
+          <button type="button" class="btn btn-sm btn-secondary" onclick="saveSetting('${s.settingKey}')">Save</button>
+        </div>
+      `).join('');
+    }
+
+    async function saveSetting(key) {
+      const val = document.getElementById('set_' + key).value;
+      try {
+        await Api.put(`/api/v1/settings/${key}`, { settingValue: val });
+        UI.toast('Setting Updated', `${key} saved.`, 'success');
+        loadAuditLogs(0);
+      } catch (err) {
+        UI.toast('Invalid Value', err.message, 'error');
+      }
+    }
+
+    let userMap = new Map();
+    async function loadUsers() {
+      const res = await Api.get('/api/v1/users?size=50');
+      userMap.clear();
+      document.getElementById('usersBody').innerHTML = res.content.map(u => {
+        userMap.set(u.id, u);
+        return `
+          <tr>
+            <td><code>${UI.escapeHtml(u.username)}</code></td>
+            <td><strong>${UI.escapeHtml(u.fullName)}</strong></td>
+            <td>${UI.escapeHtml(u.email)}</td>
+            <td>${u.roles.map(r => `<span class="badge badge-info">${UI.escapeHtml(r.replace('ROLE_', ''))}</span>`).join(' ')}</td>
+            <td>${u.enabled ? '<span class="badge badge-success">ENABLED</span>' : '<span class="badge badge-danger">DISABLED</span>'}</td>
+            <td>${UI.formatDateTime(u.lastLoginAt)}</td>
+            <td>
+              <button class="btn btn-sm btn-secondary" onclick="toggleUserEnabled(${u.id})">${u.enabled ? 'Disable' : 'Enable'}</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function toggleUserEnabled(id) {
+      const u = userMap.get(id);
+      try {
+        await Api.put(`/api/v1/users/${id}`, {
+          email: u.email,
+          fullName: u.fullName,
+          phone: u.phone,
+          roles: u.roles,
+          enabled: !u.enabled,
+          accountLocked: u.accountLocked
+        });
+        UI.toast('User Updated', `Account ${!u.enabled ? 'enabled' : 'disabled'}.`, 'success');
+        await loadUsers();
+        loadAuditLogs(0);
+      } catch (err) {
+        UI.toast('Action Blocked', err.message, 'error');
+      }
+    }
+
+    async function loadAuditLogs(page = 0) {
+      const s = document.getElementById('auditSearch').value.trim();
+      const qs = new URLSearchParams({ page, size: 15 });
+      if (s) qs.set('search', s);
+      const res = await Api.get('/api/v1/audit-logs?' + qs.toString());
+      document.getElementById('auditBody').innerHTML = res.content.map(a => `
+        <tr>
+          <td>${UI.formatDateTime(a.createdAt)}</td>
+          <td><strong>${UI.escapeHtml(a.actorUsername)}</strong></td>
+          <td><span class="badge badge-neutral">${UI.escapeHtml(a.action)}</span></td>
+          <td>${UI.escapeHtml(a.entityType)}</td>
+          <td>${UI.escapeHtml(a.details)}</td>
+          <td><code>${UI.escapeHtml(a.ipAddress || '—')}</code></td>
+        </tr>
+      `).join('') || '<tr><td colspan="6" style="text-align:center">No audit events.</td></tr>';
+      UI.renderPagination(document.getElementById('auditPagination'), res, loadAuditLogs);
+    }
+
+    document.getElementById('createUserForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await Api.post('/api/v1/users', {
+          fullName: document.getElementById('uFullName').value.trim(),
+          username: document.getElementById('uUsername').value.trim(),
+          email: document.getElementById('uEmail').value.trim(),
+          password: document.getElementById('uPassword').value,
+          roles: [document.getElementById('uRole').value],
+          enabled: true
+        });
+        UI.toast('User Created', 'New account provisioned.', 'success');
+        e.target.reset();
+        await Promise.all([loadUsers(), loadAuditLogs(0)]);
+      } catch (err) {
+        UI.toast('Creation Failed', err.message, 'error');
+      }
+    });
+
+    (async () => {
+      const user = await UI.initAppShell({ pageTitle: 'System Settings & Users', allowedRoles: ['ROLE_ADMIN'] });
+      if (!user) return;
+      await Promise.all([loadSettings(), loadUsers(), loadAuditLogs(0)]);
+      let timer;
+      document.getElementById('auditSearch').addEventListener('input', () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => loadAuditLogs(0), 250);
+      });
+    })();
+  </script>
+</body>
+</html>

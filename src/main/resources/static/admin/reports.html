@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reports &amp; Analytics — LibraSphere</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <main class="content-container">
+      <div class="toolbar no-print">
+        <div class="toolbar-filters">
+          <select id="reportType" style="width:230px">
+            <option value="inventory">Total Inventory &amp; Copies</option>
+            <option value="circulation">Monthly Circulation Report</option>
+            <option value="most-borrowed">Most Borrowed Books</option>
+            <option value="categories">Popular Categories</option>
+            <option value="members">Most Active Members</option>
+            <option value="overdue">Overdue Books Report</option>
+            <option value="fines">Fine Collection Report</option>
+            <option value="reservations">Reservations Report</option>
+          </select>
+          <input type="date" id="repFromDate" style="width:155px">
+          <input type="date" id="repToDate" style="width:155px">
+          <input type="search" id="repSearch" placeholder="Filter rows..." style="width:200px">
+          <button type="button" class="btn btn-primary" id="runReportBtn">Generate</button>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="btn btn-secondary" id="exportCsvBtn">Export CSV</button>
+          <button type="button" class="btn btn-secondary" onclick="window.print()">Print Report</button>
+        </div>
+      </div>
+
+      <div id="reportSummaryStrip" class="kpi-grid" style="display:none"></div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title" id="reportTitle">Inventory Report</h2>
+            <p class="card-subtitle" id="reportSubtitle">Live data queried from MySQL</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead id="reportHead"></thead>
+            <tbody id="reportBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <script>
+    function getDateParams() {
+      const qs = new URLSearchParams();
+      const f = document.getElementById('repFromDate').value;
+      const t = document.getElementById('repToDate').value;
+      if (f) qs.set('fromDate', f);
+      if (t) qs.set('toDate', t);
+      return qs;
+    }
+
+    async function runReport() {
+      const type = document.getElementById('reportType').value;
+      const search = document.getElementById('repSearch').value.trim().toLowerCase();
+      const qs = getDateParams();
+      const strip = document.getElementById('reportSummaryStrip');
+      strip.style.display = 'none';
+
+      const head = document.getElementById('reportHead');
+      const body = document.getElementById('reportBody');
+
+      try {
+        if (type === 'inventory') {
+          document.getElementById('reportTitle').textContent = 'Total Inventory & Copy Availability Report';
+          const rows = await Api.get('/api/v1/reports/inventory' + (search ? '?search=' + encodeURIComponent(search) : ''));
+          head.innerHTML = '<tr><th>Title</th><th>ISBN</th><th>Category</th><th>Authors</th><th>Total</th><th>Available</th><th>Issued</th><th>Reserved</th><th>Lost/Damaged</th></tr>';
+          body.innerHTML = rows.map(r => `<tr><td><strong>${UI.escapeHtml(r.title)}</strong></td><td><code>${UI.escapeHtml(r.isbn)}</code></td><td>${UI.escapeHtml(r.categoryName)}</td><td>${UI.escapeHtml(r.authors)}</td><td>${r.totalCopies}</td><td>${r.availableCopies}</td><td>${r.issuedCopies}</td><td>${r.reservedCopies}</td><td>${r.lostOrDamagedCopies}</td></tr>`).join('') || '<tr><td colspan="9" style="text-align:center">No records.</td></tr>';
+        } else if (type === 'circulation') {
+          document.getElementById('reportTitle').textContent = 'Monthly Circulation Report';
+          const rows = await Api.get('/api/v1/reports/circulation?' + qs.toString());
+          head.innerHTML = '<tr><th>Month</th><th>Books Issued</th><th>Books Returned</th></tr>';
+          body.innerHTML = rows.map(r => `<tr><td><strong>${UI.escapeHtml(r.month)}</strong></td><td>${r.issuedCount}</td><td>${r.returnedCount}</td></tr>`).join('');
+        } else if (type === 'most-borrowed') {
+          document.getElementById('reportTitle').textContent = 'Most Borrowed Books Report';
+          const rows = await Api.get('/api/v1/reports/most-borrowed?' + qs.toString());
+          const filtered = rows.filter(r => !search || r.title.toLowerCase().includes(search) || r.isbn.toLowerCase().includes(search));
+          head.innerHTML = '<tr><th>Title</th><th>ISBN</th><th>Category</th><th>Total Borrows</th></tr>';
+          body.innerHTML = filtered.map(r => `<tr><td><strong>${UI.escapeHtml(r.title)}</strong></td><td><code>${UI.escapeHtml(r.isbn)}</code></td><td>${UI.escapeHtml(r.categoryName)}</td><td><strong>${r.borrowCount}</strong></td></tr>`).join('') || '<tr><td colspan="4" style="text-align:center">No records.</td></tr>';
+        } else if (type === 'categories') {
+          document.getElementById('reportTitle').textContent = 'Popular Categories Report';
+          const rows = await Api.get('/api/v1/reports/popular-categories?' + qs.toString());
+          head.innerHTML = '<tr><th>Category</th><th>Total Borrows</th></tr>';
+          body.innerHTML = rows.map(r => `<tr><td><strong>${UI.escapeHtml(r.name)}</strong></td><td>${r.borrowCount}</td></tr>`).join('');
+        } else if (type === 'members') {
+          document.getElementById('reportTitle').textContent = 'Most Active Members Report';
+          const rows = await Api.get('/api/v1/reports/active-members?' + qs.toString());
+          const filtered = rows.filter(r => !search || r.fullName.toLowerCase().includes(search) || r.memberCode.toLowerCase().includes(search));
+          head.innerHTML = '<tr><th>Member Code</th><th>Full Name</th><th>Email</th><th>Total Loans</th></tr>';
+          body.innerHTML = filtered.map(r => `<tr><td><code>${UI.escapeHtml(r.memberCode)}</code></td><td><strong>${UI.escapeHtml(r.fullName)}</strong></td><td>${UI.escapeHtml(r.email)}</td><td><strong>${r.loanCount}</strong></td></tr>`).join('');
+        } else if (type === 'overdue') {
+          document.getElementById('reportTitle').textContent = 'Overdue Books Report';
+          const rows = await Api.get('/api/v1/reports/overdue');
+          const filtered = rows.filter(r => !search || r.bookTitle.toLowerCase().includes(search) || r.memberName.toLowerCase().includes(search));
+          head.innerHTML = '<tr><th>Loan Code</th><th>Member</th><th>Book</th><th>Copy</th><th>Due Date</th><th>Overdue Days</th><th>Est. Fine</th></tr>';
+          body.innerHTML = filtered.map(r => `<tr><td><code>${UI.escapeHtml(r.loanCode)}</code></td><td>${UI.escapeHtml(r.memberName)} (${UI.escapeHtml(r.memberCode)})</td><td>${UI.escapeHtml(r.bookTitle)}</td><td><code>${UI.escapeHtml(r.copyCode)}</code></td><td>${UI.formatDate(r.dueDate)}</td><td><span class="badge badge-danger">${r.overdueDays}d</span></td><td><strong>${UI.formatMoney(r.estimatedOrAssessedFine)}</strong></td></tr>`).join('') || '<tr><td colspan="7" style="text-align:center">No overdue books.</td></tr>';
+        } else if (type === 'fines') {
+          document.getElementById('reportTitle').textContent = 'Fine Collection Report';
+          const [summary, rows] = await Promise.all([
+            Api.get('/api/v1/reports/fines?' + qs.toString()),
+            Api.get('/api/v1/reports/fine-details?' + qs.toString())
+          ]);
+          strip.style.display = 'grid';
+          strip.innerHTML = `
+            <div class="kpi-card"><span class="kpi-label">Total Outstanding</span><div class="kpi-value">${UI.formatMoney(summary.totalOutstanding)}</div></div>
+            <div class="kpi-card"><span class="kpi-label">Collected in Range</span><div class="kpi-value">${UI.formatMoney(summary.collectedInRange)}</div></div>
+            <div class="kpi-card"><span class="kpi-label">Unpaid / Partial</span><div class="kpi-value">${summary.unpaidFineCount + summary.partiallyPaidFineCount}</div></div>
+            <div class="kpi-card"><span class="kpi-label">Paid / Waived</span><div class="kpi-value">${summary.paidFineCount} / ${summary.waivedFineCount}</div></div>
+          `;
+          head.innerHTML = '<tr><th>Fine Code</th><th>Member</th><th>Book</th><th>Amount</th><th>Paid</th><th>Remaining</th><th>Status</th></tr>';
+          body.innerHTML = rows.map(f => `<tr><td><code>${UI.escapeHtml(f.fineCode)}</code></td><td>${UI.escapeHtml(f.memberName)}</td><td>${UI.escapeHtml(f.bookTitle)}</td><td>${UI.formatMoney(f.amount)}</td><td>${UI.formatMoney(f.paidAmount)}</td><td>${UI.formatMoney(f.remainingBalance)}</td><td>${UI.statusBadge(f.status)}</td></tr>`).join('') || '<tr><td colspan="7" style="text-align:center">No fines in selected range.</td></tr>';
+        } else if (type === 'reservations') {
+          document.getElementById('reportTitle').textContent = 'Reservations Report';
+          const rows = await Api.get('/api/v1/reports/reservations?' + qs.toString());
+          head.innerHTML = '<tr><th>Code</th><th>Book</th><th>Member</th><th>Queue</th><th>Reserved At</th><th>Status</th></tr>';
+          body.innerHTML = rows.map(r => `<tr><td><code>${UI.escapeHtml(r.reservationCode)}</code></td><td>${UI.escapeHtml(r.bookTitle)}</td><td>${UI.escapeHtml(r.memberName)}</td><td>${r.queuePosition > 0 ? '#' + r.queuePosition : '—'}</td><td>${UI.formatDateTime(r.reservedAt)}</td><td>${UI.statusBadge(r.status)}</td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center">No reservations found.</td></tr>';
+        }
+      } catch (err) {
+        UI.toast('Report Error', err.message, 'error');
+      }
+    }
+
+    (async () => {
+      const user = await UI.initAppShell({ pageTitle: 'Reports & Analytics', allowedRoles: ['ROLE_ADMIN', 'ROLE_LIBRARIAN'] });
+      if (!user) return;
+      const today = new Date();
+      const past = new Date();
+      past.setDate(today.getDate() - 90);
+      document.getElementById('repFromDate').value = past.toISOString().slice(0, 10);
+      document.getElementById('repToDate').value = today.toISOString().slice(0, 10);
+
+      await runReport();
+      document.getElementById('runReportBtn').addEventListener('click', runReport);
+      document.getElementById('reportType').addEventListener('change', runReport);
+      document.getElementById('exportCsvBtn').addEventListener('click', () => {
+        const type = document.getElementById('reportType').value;
+        const csvMap = { 'most-borrowed': 'circulation', categories: 'circulation' };
+        const exportType = csvMap[type] || type;
+        const qs = getDateParams();
+        qs.set('type', exportType);
+        const s = document.getElementById('repSearch').value.trim();
+        if (s) qs.set('search', s);
+        window.location.href = '/api/v1/reports/export?' + qs.toString();
+      });
+    })();
+  </script>
+</body>
+</html>

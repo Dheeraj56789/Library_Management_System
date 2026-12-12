@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Librarian Dashboard — LibraSphere</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <main class="content-container">
+      <div class="toolbar">
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <a href="/librarian/issue-book.html" class="btn btn-primary">Issue Book</a>
+          <a href="/librarian/return-book.html" class="btn btn-secondary">Process Return</a>
+          <a href="/librarian/fines.html" class="btn btn-secondary">Collect Fine</a>
+          <a href="/admin/members.html" class="btn btn-secondary">Manage Members</a>
+        </div>
+      </div>
+
+      <section class="kpi-grid" id="libKpiGrid"></section>
+
+      <section class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Overdue Loans Requiring Attention</h2>
+            <a href="/librarian/loans.html" class="btn btn-sm btn-secondary">View All</a>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Loan</th><th>Book</th><th>Member</th><th>Overdue</th><th>Est. Fine</th></tr></thead>
+              <tbody id="overdueBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Ready for Pickup Reservations</h2>
+            <a href="/librarian/reservations.html" class="btn btn-sm btn-secondary">Queue</a>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Code</th><th>Book</th><th>Member</th><th>Copy</th><th>Expires</th></tr></thead>
+              <tbody id="readyResBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <script>
+    (async () => {
+      const user = await UI.initAppShell({ pageTitle: 'Librarian Circulation Desk', allowedRoles: ['ROLE_ADMIN', 'ROLE_LIBRARIAN'] });
+      if (!user) return;
+      try {
+        const [dash, overdue, readyRes] = await Promise.all([
+          Api.get('/api/v1/dashboard/staff'),
+          Api.get('/api/v1/reports/overdue'),
+          Api.get('/api/v1/reservations?status=READY_FOR_PICKUP&size=8')
+        ]);
+
+        document.getElementById('libKpiGrid').innerHTML = [
+          { label: 'Available Copies', value: dash.availableCopies, foot: `Out of ${dash.totalCopies} total copies`, cls: 'success' },
+          { label: 'Currently Issued', value: dash.issuedCopies, foot: `${dash.rangeIssuedBooks} issued (30d)`, cls: '' },
+          { label: 'Overdue Books', value: dash.overdueBooks, foot: 'Immediate follow-up', cls: dash.overdueBooks > 0 ? 'danger' : 'success' },
+          { label: 'Active Reservations', value: dash.activeReservations, foot: `Unpaid fines: ${UI.formatMoney(dash.outstandingFines)}`, cls: 'warning' }
+        ].map(k => `
+          <div class="kpi-card">
+            <div class="kpi-top"><span class="kpi-label">${k.label}</span><span class="kpi-icon ${k.cls}">&bull;</span></div>
+            <div class="kpi-value">${k.value}</div>
+            <div class="kpi-foot">${k.foot}</div>
+          </div>
+        `).join('');
+
+        document.getElementById('overdueBody').innerHTML = overdue.length
+          ? overdue.slice(0, 8).map(l => `
+              <tr>
+                <td><code>${UI.escapeHtml(l.loanCode)}</code></td>
+                <td>${UI.escapeHtml(l.bookTitle)}</td>
+                <td>${UI.escapeHtml(l.memberName)}</td>
+                <td><span class="badge badge-danger">${l.overdueDays}d</span></td>
+                <td><strong>${UI.formatMoney(l.estimatedOrAssessedFine)}</strong></td>
+              </tr>
+            `).join('')
+          : '<tr><td colspan="5" style="text-align:center;color:var(--text-muted)">No overdue books right now.</td></tr>';
+
+        document.getElementById('readyResBody').innerHTML = readyRes.content.length
+          ? readyRes.content.map(r => `
+              <tr>
+                <td><code>${UI.escapeHtml(r.reservationCode)}</code></td>
+                <td>${UI.escapeHtml(r.bookTitle)}</td>
+                <td>${UI.escapeHtml(r.memberName)}</td>
+                <td><code>${UI.escapeHtml(r.assignedCopyCode || '—')}</code></td>
+                <td>${UI.formatDateTime(r.expiresAt)}</td>
+              </tr>
+            `).join('')
+          : '<tr><td colspan="5" style="text-align:center;color:var(--text-muted)">No copies currently awaiting pickup.</td></tr>';
+      } catch (err) {
+        UI.toast('Load Error', err.message, 'error');
+      }
+    })();
+  </script>
+</body>
+</html>

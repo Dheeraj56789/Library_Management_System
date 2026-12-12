@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reservations — LibraSphere</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <main class="content-container">
+      <div class="toolbar">
+        <div class="toolbar-filters">
+          <div class="search-input-wrap" id="resSearchWrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input type="search" id="resSearch" placeholder="Search reservation code, book, or member...">
+          </div>
+          <select id="resStatusFilter" style="width:190px">
+            <option value="">All Statuses</option>
+            <option value="WAITING">WAITING</option>
+            <option value="READY_FOR_PICKUP">READY FOR PICKUP</option>
+            <option value="COMPLETED">COMPLETED</option>
+            <option value="CANCELLED">CANCELLED</option>
+            <option value="EXPIRED">EXPIRED</option>
+          </select>
+        </div>
+        <a href="/catalog.html" class="btn btn-primary">Browse Catalog to Reserve</a>
+      </div>
+
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Code</th><th>Book</th><th>Member</th><th>Queue Pos</th><th>Held Copy</th><th>Expires</th><th>Status</th><th>Action</th></tr>
+            </thead>
+            <tbody id="resBody"></tbody>
+          </table>
+        </div>
+        <div id="resPagination" class="pagination"></div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <script>
+    let isStaff = false;
+    let currentPage = 0;
+
+    async function loadReservations(page = 0) {
+      currentPage = page;
+      const qs = new URLSearchParams({ page, size: 15 });
+      const s = document.getElementById('resSearch').value.trim();
+      const st = document.getElementById('resStatusFilter').value;
+      if (isStaff && s) qs.set('search', s);
+      if (st) qs.set('status', st);
+
+      const endpoint = isStaff ? '/api/v1/reservations?' : '/api/v1/reservations/my?';
+      const res = await Api.get(endpoint + qs.toString());
+      const body = document.getElementById('resBody');
+      if (!res.content.length) {
+        body.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted)">No reservations found.</td></tr>';
+        document.getElementById('resPagination').innerHTML = '';
+        return;
+      }
+
+      body.innerHTML = res.content.map(r => `
+        <tr>
+          <td><code>${UI.escapeHtml(r.reservationCode)}</code></td>
+          <td><a href="/book-details.html?id=${r.bookId}"><strong>${UI.escapeHtml(r.bookTitle)}</strong></a></td>
+          <td>${UI.escapeHtml(r.memberName)}<div style="font-size:12px;color:var(--text-muted)">${UI.escapeHtml(r.memberCode)}</div></td>
+          <td>${r.queuePosition > 0 ? '#' + r.queuePosition : '—'}</td>
+          <td><code>${UI.escapeHtml(r.assignedCopyCode || '—')}</code></td>
+          <td>${UI.formatDateTime(r.expiresAt)}</td>
+          <td>${UI.statusBadge(r.status)}</td>
+          <td>
+            ${(r.status === 'WAITING' || r.status === 'READY_FOR_PICKUP')
+              ? `<button class="btn btn-sm btn-danger" onclick="cancelRes(${r.id})">Cancel</button>`
+              : ''}
+          </td>
+        </tr>
+      `).join('');
+
+      UI.renderPagination(document.getElementById('resPagination'), res, loadReservations);
+    }
+
+    async function cancelRes(id) {
+      const ok = await UI.confirmDialog({ title: 'Cancel Reservation', message: 'Are you sure you want to cancel this reservation?', confirmText: 'Cancel Reservation', danger: true });
+      if (!ok) return;
+      try {
+        await Api.post(`/api/v1/reservations/${id}/cancel`, {});
+        UI.toast('Cancelled', 'Reservation cancelled and queue updated.', 'info');
+        loadReservations(currentPage);
+      } catch (err) {
+        UI.toast('Error', err.message, 'error');
+      }
+    }
+
+    (async () => {
+      const user = await UI.initAppShell({ pageTitle: 'Book Reservations' });
+      if (!user) return;
+      const role = UI.getPrimaryRole(user);
+      isStaff = (role === 'ADMIN' || role === 'LIBRARIAN');
+      if (!isStaff) {
+        document.getElementById('resSearchWrap').style.display = 'none';
+      }
+      await loadReservations(0);
+
+      let timer;
+      document.getElementById('resSearch').addEventListener('input', () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => loadReservations(0), 250);
+      });
+      document.getElementById('resStatusFilter').addEventListener('change', () => loadReservations(0));
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Add Book — LibraSphere</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <main class="content-container">
+      <div class="card" style="max-width:860px;margin:0 auto">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Add New Book to Catalog</h2>
+            <p class="card-subtitle">ISBN uniqueness is verified automatically; initial physical copies receive unique barcodes</p>
+          </div>
+          <a href="/admin/inventory.html" class="btn btn-secondary btn-sm">Back to Inventory</a>
+        </div>
+        <div class="card-body">
+          <form id="addBookForm">
+            <div class="form-grid">
+              <div class="form-group full">
+                <label for="title">Book Title *</label>
+                <input type="text" id="title" required placeholder="e.g. Clean Architecture">
+              </div>
+              <div class="form-group">
+                <label for="isbn">ISBN (10 or 13 digits) *</label>
+                <input type="text" id="isbn" required placeholder="9780134494166">
+              </div>
+              <div class="form-group">
+                <label for="categoryId">Category *</label>
+                <select id="categoryId" required></select>
+              </div>
+              <div class="form-group">
+                <label for="authorSelect">Existing Authors (hold Ctrl/Cmd for multiple)</label>
+                <select id="authorSelect" multiple style="min-height:96px"></select>
+              </div>
+              <div class="form-group">
+                <label for="newAuthors">Or Enter New Author(s) (comma-separated)</label>
+                <input type="text" id="newAuthors" placeholder="e.g. Robert C. Martin, Kent Beck">
+                <label for="publisherName" style="margin-top:8px">Publisher Name</label>
+                <input type="text" id="publisherName" placeholder="e.g. Prentice Hall" list="publisherList">
+                <datalist id="publisherList"></datalist>
+              </div>
+              <div class="form-group">
+                <label for="publicationYear">Publication Year</label>
+                <input type="number" id="publicationYear" min="1000" max="2100" value="2024">
+              </div>
+              <div class="form-group">
+                <label for="language">Language *</label>
+                <input type="text" id="language" required value="English">
+              </div>
+              <div class="form-group">
+                <label for="edition">Edition</label>
+                <input type="text" id="edition" placeholder="e.g. 2nd Edition">
+              </div>
+              <div class="form-group">
+                <label for="pageCount">Number of Pages</label>
+                <input type="number" id="pageCount" min="1" placeholder="432">
+              </div>
+              <div class="form-group">
+                <label for="initialCopies">Initial Physical Copies *</label>
+                <input type="number" id="initialCopies" min="0" max="50" value="2" required>
+              </div>
+              <div class="form-group">
+                <label for="shelfLocation">Shelf Location</label>
+                <input type="text" id="shelfLocation" placeholder="e.g. A-105">
+              </div>
+              <div class="form-group full">
+                <label for="coverFile">Book Cover Image (PNG, JPG, WebP up to 5 MB)</label>
+                <input type="file" id="coverFile" accept="image/png,image/jpeg,image/webp">
+                <div id="coverPreviewWrap" style="margin-top:8px;display:none">
+                  <img id="coverPreviewImg" alt="Cover preview" style="height:120px;border-radius:10px;border:1px solid var(--border-color)">
+                </div>
+              </div>
+              <div class="form-group full">
+                <label for="description">Book Description / Synopsis</label>
+                <textarea id="description" rows="4" placeholder="Enter summary, topics covered, and target audience..."></textarea>
+              </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:10px">
+              <a href="/admin/inventory.html" class="btn btn-secondary">Cancel</a>
+              <button type="submit" class="btn btn-primary" id="saveBookBtn">Create Book</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <script>
+    let uploadedCoverUrl = null;
+
+    document.getElementById('coverFile').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append('file', file);
+      try {
+        const res = await Api.post('/api/v1/books/covers/upload', fd);
+        uploadedCoverUrl = res.coverImageUrl;
+        document.getElementById('coverPreviewImg').src = uploadedCoverUrl;
+        document.getElementById('coverPreviewWrap').style.display = 'block';
+        UI.toast('Cover Uploaded', 'Image validated and ready.', 'success');
+      } catch (err) {
+        UI.toast('Upload Failed', err.message, 'error');
+        e.target.value = '';
+      }
+    });
+
+    (async () => {
+      const user = await UI.initAppShell({ pageTitle: 'Add Book', allowedRoles: ['ROLE_ADMIN', 'ROLE_LIBRARIAN'] });
+      if (!user) return;
+
+      const [cats, authorsRes, pubs] = await Promise.all([
+        Api.get('/api/v1/categories'),
+        Api.get('/api/v1/authors?size=100'),
+        Api.get('/api/v1/publishers')
+      ]);
+
+      const catSel = document.getElementById('categoryId');
+      cats.forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c.id;
+        opt.textContent = c.name;
+        catSel.appendChild(opt);
+      });
+
+      const authSel = document.getElementById('authorSelect');
+      authorsRes.content.forEach(a => {
+        const opt = document.createElement('option');
+        opt.value = a.id;
+        opt.textContent = a.name;
+        authSel.appendChild(opt);
+      });
+
+      const pubList = document.getElementById('publisherList');
+      pubs.forEach(p => {
+        const opt = document.createElement('option');
+        opt.value = p.name;
+        pubList.appendChild(opt);
+      });
+
+      document.getElementById('addBookForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const selectedAuthorIds = Array.from(authSel.selectedOptions).map(o => Number(o.value));
+        const newAuthorNames = document.getElementById('newAuthors').value
+          .split(',').map(s => s.trim()).filter(Boolean);
+
+        const payload = {
+          title: document.getElementById('title').value.trim(),
+          isbn: document.getElementById('isbn').value.trim(),
+          categoryId: Number(catSel.value),
+          publisherName: document.getElementById('publisherName').value.trim() || null,
+          publicationYear: document.getElementById('publicationYear').value ? Number(document.getElementById('publicationYear').value) : null,
+          language: document.getElementById('language').value.trim(),
+          edition: document.getElementById('edition').value.trim() || null,
+          pageCount: document.getElementById('pageCount').value ? Number(document.getElementById('pageCount').value) : null,
+          initialCopies: Number(document.getElementById('initialCopies').value),
+          shelfLocation: document.getElementById('shelfLocation').value.trim() || null,
+          coverImageUrl: uploadedCoverUrl,
+          authorIds: selectedAuthorIds,
+          newAuthorNames,
+          description: document.getElementById('description').value.trim() || null
+        };
+
+        const btn = document.getElementById('saveBookBtn');
+        btn.disabled = true;
+        try {
+          const created = await Api.post('/api/v1/books', payload);
+          UI.toast('Book Added', `'${created.title}' added with ${created.totalCopies} cop(ies).`, 'success');
+          setTimeout(() => window.location.href = `/book-details.html?id=${created.id}`, 800);
+        } catch (err) {
+          UI.toast('Save Failed', err.message, 'error');
+          btn.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

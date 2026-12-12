@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Return Book — LibraSphere</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <main class="content-container">
+      <div class="card" style="max-width:780px;margin:0 auto 22px">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Return Book Lookup</h2>
+            <p class="card-subtitle">Enter loan code, physical copy code, or barcode to preview overdue days and fines</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <form id="lookupReturnForm" style="display:flex;gap:10px;flex-wrap:wrap">
+            <input type="search" id="returnIdentifier" required placeholder="e.g. LN-2026-000103, CPY-..., or LS-..." style="flex:1;min-width:240px">
+            <button type="submit" class="btn btn-primary">Look Up Active Loan</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="card" id="returnPreviewCard" style="max-width:780px;margin:0 auto;display:none">
+        <div class="card-header">
+          <h2 class="card-title">Return &amp; Fine Assessment Preview</h2>
+          <span id="previewLoanStatus"></span>
+        </div>
+        <div class="card-body">
+          <div id="previewDetails" style="margin-bottom:18px"></div>
+          <form id="processReturnForm">
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="conditionNotes">Condition Notes</label>
+                <input type="text" id="conditionNotes" placeholder="Checked spine & pages">
+              </div>
+              <div class="form-group">
+                <label for="returnNotes">Return Remarks</label>
+                <input type="text" id="returnNotes" placeholder="Optional desk note">
+              </div>
+            </div>
+            <div style="display:flex;gap:18px;margin-bottom:18px;flex-wrap:wrap">
+              <label style="display:inline-flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="markDamaged" style="width:auto"> Mark copy as DAMAGED</label>
+              <label style="display:inline-flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="markLost" style="width:auto"> Mark copy as LOST</label>
+            </div>
+            <button type="submit" class="btn btn-success">Complete Book Return</button>
+          </form>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/layout.js"></script>
+  <script>
+    let activePreviewLoanId = null;
+
+    async function lookupReturn(identifier) {
+      try {
+        const preview = await Api.get('/api/v1/loans/return-preview?identifier=' + encodeURIComponent(identifier));
+        const l = preview.loan;
+        activePreviewLoanId = l.id;
+        document.getElementById('returnPreviewCard').style.display = 'block';
+        document.getElementById('previewLoanStatus').innerHTML = UI.statusBadge(l.status);
+        document.getElementById('previewDetails').innerHTML = `
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;padding:16px;background:var(--bg-subtle);border-radius:12px;border:1px solid var(--border-color)">
+            <div><small style="color:var(--text-muted)">Book</small><br><strong>${UI.escapeHtml(l.bookTitle)}</strong></div>
+            <div><small style="color:var(--text-muted)">Copy / Barcode</small><br><code>${UI.escapeHtml(l.copyCode)}</code></div>
+            <div><small style="color:var(--text-muted)">Member</small><br><strong>${UI.escapeHtml(l.memberName)}</strong> (${UI.escapeHtml(l.memberCode)})</div>
+            <div><small style="color:var(--text-muted)">Due Date</small><br><strong>${UI.formatDate(l.dueDate)}</strong></div>
+            <div><small style="color:var(--text-muted)">Overdue Days</small><br><strong style="color:${preview.overdueDays > 0 ? 'var(--danger)' : 'var(--success)'}">${preview.overdueDays} day(s)</strong></div>
+            <div><small style="color:var(--text-muted)">Assessed Fine</small><br><strong style="color:${preview.estimatedFineAmount > 0 ? 'var(--danger)' : 'var(--text-primary)'}">${UI.formatMoney(preview.estimatedFineAmount)}</strong></div>
+          </div>
+          ${preview.hasWaitingReservation ? '<div class="alert alert-info visible" style="margin-top:12px;margin-bottom:0">Note: A member is waiting in the reservation queue. Returning this copy will automatically hold it as READY_FOR_PICKUP and notify them.</div>' : ''}
+        `;
+      } catch (err) {
+        document.getElementById('returnPreviewCard').style.display = 'none';
+        UI.toast('Lookup Failed', err.message, 'error');
+      }
+    }
+
+    (async () => {
+      const user = await UI.initAppShell({ pageTitle: 'Return Book', allowedRoles: ['ROLE_ADMIN', 'ROLE_LIBRARIAN'] });
+      if (!user) return;
+
+      const prefill = new URLSearchParams(window.location.search).get('code');
+      if (prefill) {
+        document.getElementById('returnIdentifier').value = prefill;
+        lookupReturn(prefill);
+      }
+
+      document.getElementById('lookupReturnForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        lookupReturn(document.getElementById('returnIdentifier').value.trim());
+      });
+
+      document.getElementById('processReturnForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!activePreviewLoanId) return;
+        try {
+          const res = await Api.post('/api/v1/loans/return', {
+            loanId: activePreviewLoanId,
+            conditionNotes: document.getElementById('conditionNotes').value.trim() || null,
+            notes: document.getElementById('returnNotes').value.trim() || null,
+            markDamaged: document.getElementById('markDamaged').checked,
+            markLost: document.getElementById('markLost').checked
+          });
+          UI.toast('Return Processed', `Loan ${res.loanCode} closed (${res.status}).`, 'success');
+          document.getElementById('returnPreviewCard').style.display = 'none';
+          document.getElementById('returnIdentifier').value = '';
+          e.target.reset();
+        } catch (err) {
+          UI.toast('Return Error', err.message, 'error');
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

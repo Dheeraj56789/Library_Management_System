@@ -6,21 +6,77 @@ services:
     environment:
       MYSQL_DATABASE: ${DB_NAME:-librasphere}
       MYSQL_USER: ${DB_USERNAME:-librasphere_user}
-      MYSQL_PASSWORD: ${DB_PASSWORD:-LibraSphere@2026}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-RootLibraSphere@2026}
-    ports:
-      - "${DB_PORT:-3306}:3306"
+      MYSQL_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD must be set in .env}
+    # Do NOT expose MySQL port 3306 publicly in production; app connects via Docker network ("mysql:3306")
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
       - --default-authentication-plugin=mysql_native_password
+      - --innodb-buffer-pool-size=128M
+      - --innodb-log-buffer-size=8M
+      - --max-connections=40
+      - --table-open-cache=200
+      - --performance-schema=OFF
     volumes:
       - librasphere_mysql_data:/var/lib/mysql
+    networks:
+      - librasphere_net
+    mem_limit: 420m
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-RootLibraSphere@2026}"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 10
+      retries: 12
+      start_period: 30s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: librasphere-app:1.0.0
+    container_name: librasphere-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      # Bind to 0.0.0.0:8080 for initial testing; set APP_BIND_ADDRESS=127.0.0.1 once Nginx/Caddy reverse proxy is configured
+      - "${APP_BIND_ADDRESS:-0.0.0.0}:${SERVER_PORT:-8080}:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      SERVER_PORT: 8080
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-librasphere}
+      DB_USERNAME: ${DB_USERNAME:-librasphere_user}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+      DB_POOL_MAX: ${DB_POOL_MAX:-8}
+      DB_POOL_MIN_IDLE: ${DB_POOL_MIN_IDLE:-2}
+      APP_UPLOAD_DIR: /app/uploads/covers
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+      APP_BOOTSTRAP_ADMIN_USERNAME: ${APP_BOOTSTRAP_ADMIN_USERNAME:-}
+      APP_BOOTSTRAP_ADMIN_EMAIL: ${APP_BOOTSTRAP_ADMIN_EMAIL:-}
+      APP_BOOTSTRAP_ADMIN_PASSWORD: ${APP_BOOTSTRAP_ADMIN_PASSWORD:-}
+      JAVA_OPTS: ${JAVA_OPTS:--Xms128m -Xmx320m -XX:+UseSerialGC -XX:MaxMetaspaceSize=128m -Djava.security.egd=file:/dev/./urandom}
+    volumes:
+      - librasphere_uploads:/app/uploads/covers
+    networks:
+      - librasphere_net
+    mem_limit: 480m
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8080/api/v1/books || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
 
 volumes:
   librasphere_mysql_data:
+  librasphere_uploads:
+
+networks:
+  librasphere_net:
+    driver: bridge

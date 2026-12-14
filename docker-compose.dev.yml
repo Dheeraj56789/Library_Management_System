@@ -1,0 +1,6 @@
+# Local Development Override for Docker Compose
+# Usage: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d mysql
+services:
+  mysql:
+    ports:
+      - "127.0.0.1:${DB_PORT:-3306}:3306"

@@ -23,12 +23,18 @@ buildNumber.properties
 # Environment & Secrets
 .env
 .env.local
+.env.prod
+.env.production
 *.env
 
-# Uploads & Logs
+# Uploads, Backups & Logs
 uploads/
+backups/
 logs/
 *.log
+*.sql
+*.sql.gz
+!src/main/resources/db/migration/*.sql
 
 # OS
 .DS_Store
